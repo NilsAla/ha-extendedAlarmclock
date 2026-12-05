@@ -45,8 +45,6 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:noHistory="true"
-            android:showForAllUsers="true"
-            android:showOnLockScreen="true"
             android:showWhenLocked="true"
             android:taskAffinity=""
             android:theme="@style/Theme.HaExtendedAlarmClock.Ringing"
