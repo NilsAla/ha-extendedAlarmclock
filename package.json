@@ -1,0 +1,12 @@
+{
+  "name": "ha-extended-alarm-clock-preview",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Echo Show 5 interactive simulator & preview server for HA Extended Alarm Clock (Android Kotlin app)",
+  "scripts": {
+    "dev": "node preview/server.mjs",
+    "start": "node preview/server.mjs",
+    "build": "node --check preview/server.mjs",
+    "lint": "node --check preview/server.mjs"
+  }
+}

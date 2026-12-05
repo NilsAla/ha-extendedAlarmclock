@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HA Extended Alarm Clock – Echo Show 5 Vorschau</title>
+  <style>
+    :root {
+      --bg: #0B0E14;
+      --surface: #151B26;
+      --border: #242E40;
+      --text: #F4F6FA;
+      --muted: #9AA6BC;
+      --stop: #E5484D;
+      --stop-hover: #C6363B;
+      --snooze: #233046;
+      --amber: #F5A524;
+      --ok: #30A46C;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #07090D;
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+      gap: 18px;
+    }
+    header {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    header h1 { font-size: 18px; font-weight: 700; }
+    header .sub { font-size: 13px; color: var(--muted); }
+    .controls {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ctrl-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .ctrl-btn:hover { background: #1D2535; border-color: var(--amber); }
+    .ctrl-btn.active { border-color: var(--amber); color: var(--amber); }
+    .ctrl-btn.danger { border-color: var(--stop); color: #FF8E91; }
+
+    /* Echo Show 5 960x480 2:1 viewport */
+    .device-frame {
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 2 / 1;
+      background: var(--bg);
+      border: 2px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      position: relative;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+    }
+    .screen.visible { display: flex; }
+
+    /* Simulated View Assist Dashboard (untouched launcher) */
+    .screen-viewassist {
+      background: radial-gradient(circle at 20% 20%, #162235, #0B0E14 70%);
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 28px;
+      gap: 10px;
+    }
+    .va-badge {
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      color: var(--ok);
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+    .va-clock {
+      font-size: clamp(54px, 8vw, 84px);
+      font-weight: 300;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+    .va-next { color: var(--muted); font-size: 15px; }
+
+    /* AlarmRingingActivity (Fullscreen Overlay) */
+    .screen-ringing {
+      background: var(--bg);
+      padding: 20px 28px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .ring-top { text-align: center; }
+    .ring-type {
+      color: var(--amber);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+    }
+    .ring-clock {
+      font-size: clamp(68px, 10vw, 102px);
+      font-weight: 300;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.02;
+      margin-top: 2px;
+    }
+    .ring-date { color: var(--muted); font-size: 17px; }
+    .ring-status { color: var(--muted); font-size: 14px; margin-top: 4px; }
+    .ring-actions {
+      width: 100%;
+      display: flex;
+      gap: 20px;
+      height: 32%;
+      min-height: 82px;
+    }
+    .btn-snooze {
+      flex: 1;
+      background: var(--snooze);
+      border: 2px solid var(--amber);
+      color: var(--text);
+      border-radius: 14px;
+      font-size: clamp(18px, 2.4vw, 24px);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-snooze:hover { background: #2E3F5C; }
+    .btn-stop {
+      flex: 1.2;
+      background: var(--stop);
+      border: none;
+      color: var(--text);
+      border-radius: 14px;
+      font-size: clamp(20px, 2.8vw, 28px);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-stop:hover { background: var(--stop-hover); }
+
+    /* InfoActivity */
+    .screen-info {
+      background: var(--bg);
+      padding: 18px 22px;
+      overflow-y: auto;
+      gap: 10px;
+    }
+    .info-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .info-header h2 { font-size: 19px; }
+    .info-meta { display: flex; gap: 12px; font-size: 13px; align-items: center; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .card-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--amber);
+      margin-bottom: 4px;
+    }
+    .card-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .card-val { font-size: 15px; font-weight: 600; }
+    .card-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .tone-btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .tone-btn {
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tone-btn.primary { background: var(--snooze); border-color: var(--amber); }
+
+    /* Live MQTT Event Console */
+    .console {
+      width: 100%;
+      max-width: 960px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+    .console-title { color: var(--muted); margin-bottom: 6px; font-family: inherit; font-weight: 700; font-size: 12px; }
+    #eventLog { max-height: 115px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; color: #C9D4E6; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>HA Extended Alarm Clock – Echo Show 5 Vorschau (960 × 480)</h1>
+      <div class="sub">Interaktive Browser-Vorschau der nativen Android-App (<code>de.alaze.haextendedalarmclock</code>) inkl. echtem <code>res/raw/fallback_alarm.wav</code></div>
+    </div>
+  </header>
+
+  <div class="controls">
+    <button class="ctrl-btn active" id="navViewAssist" onclick="showScreen('viewassist')">View Assist (Ruhezustand)</button>
+    <button class="ctrl-btn" id="navInfo" onclick="showScreen('info')">Info-Activity &amp; Weckton-Auswahl</button>
+    <button class="ctrl-btn" onclick="triggerAlarm('weekly', false)">Test: Radio + Fade-In</button>
+    <button class="ctrl-btn danger" onclick="triggerAlarm('test', true)">Test: Stream-Ausfall → Fallback</button>
+    <button class="ctrl-btn danger" onclick="triggerEscalation()">Eskalation (100 %)</button>
+    <button class="ctrl-btn" onclick="triggerAlarm('nachwecker', false)">Nachwecker</button>
+    <button class="ctrl-btn" onclick="triggerAwake()">HA Button: Wach (AWAKE)</button>
+  </div>
+
+  <div class="device-frame">
+    <!-- View Assist Companion App (unberührter Hintergrund) -->
+    <div class="screen screen-viewassist visible" id="screen-viewassist">
+      <div class="va-badge">View Assist Companion App · Aktiv (unberührt)</div>
+      <div class="va-clock" id="vaClock">07:00</div>
+      <div class="va-next" id="vaNext">Nächster Wecker: Morgen, 07:00 (weekly) · MQTT online</div>
+    </div>
+
+    <!-- AlarmRingingActivity -->
+    <div class="screen screen-ringing" id="screen-ringing">
+      <div class="ring-top">
+        <div class="ring-type" id="ringType">WECKER</div>
+        <div class="ring-clock" id="ringClock">07:00</div>
+        <div class="ring-date" id="ringDate">Montag, 1. Januar</div>
+        <div class="ring-status" id="ringStatus">Radio · WDR 4 · 15 %</div>
+      </div>
+      <div class="ring-actions">
+        <button class="btn-snooze" onclick="doSnooze()">SNOOZE (+9 Min)</button>
+        <button class="btn-stop" onclick="doStop()">STOPP</button>
+      </div>
+    </div>
+
+    <!-- InfoActivity -->
+    <div class="screen screen-info" id="screen-info">
+      <div class="info-header">
+        <h2>HA Extended Alarm Clock</h2>
+        <div class="info-meta">
+          <span style="color: var(--ok); font-weight: 700;" id="infoState">Bereit</span>
+          <span style="color: var(--muted);">v1.0.0</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">NÄCHSTER WECKER</div>
+        <div class="card-val" id="infoNext">Mo–Fr 07:00 (weekly) · System-Alarm OK</div>
+        <div class="card-sub">Wöchentlich: 07:00 (1,2,3,4,5) · Einmalig: keiner · Ausnahmen: 12 · Auto-Ende: 15 Min · Nachwecker: +30 Min</div>
+      </div>
+      <div class="card-row">
+        <div class="card">
+          <div class="card-title" style="color: var(--muted);">LETZTER WECKVORGANG</div>
+          <div class="card-sub" style="color: var(--text);" id="infoLast">Ergebnis: none</div>
+        </div>
+        <div class="card">
+          <div class="card-title" style="color: var(--muted);">MQTT / HOME ASSISTANT</div>
+          <div class="card-sub" style="color: var(--text);">Verbunden (Eclipse Paho mqttv3)<br/>ha_extended_alarm_clock/nachttisch_wecker</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">LOKALER FALLBACK- &amp; ESKALATIONS-WECKTON</div>
+        <div class="card-val" id="toneLabel" style="font-size: 14px;">Aktiv: Eingebauter Standardton (res/raw/fallback_alarm.wav)</div>
+        <div class="tone-btns">
+          <label class="tone-btn primary" style="display:inline-flex;align-items:center;">
+            Audiodatei wählen
+            <input type="file" accept="audio/*" style="display:none;" onchange="pickCustomTone(event)" />
+          </label>
+          <button class="tone-btn" id="btnPreview" onclick="togglePreview()">Probehören</button>
+          <button class="tone-btn" onclick="resetTone()">Standardton</button>
+        </div>
+        <div class="card-sub" id="toneFeedback">Eigene Audiodateien werden auf dem Echo Show 5 im Direct-Boot-Speicher abgelegt.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="console">
+    <div class="console-title">Simulierte MQTT-Events (<code>ha_extended_alarm_clock/nachttisch_wecker/event</code>)</div>
+    <div id="eventLog"></div>
+  </div>
+
+  <audio id="toneAudio" loop src="/fallback_alarm.wav"></audio>
+
+  <script>
+    const audioEl = document.getElementById('toneAudio');
+    let fadeTimer = null;
+    let watchdogTimer = null;
+    let currentVol = 15;
+    let ringing = false;
+    let previewing = false;
+    let customToneUrl = null;
+    let customToneName = null;
+
+    function updateClock() {
+      const now = new Date();
+      const hhmm = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      const dateStr = now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+      document.getElementById('vaClock').textContent = hhmm;
+      document.getElementById('ringClock').textContent = hhmm;
+      document.getElementById('ringDate').textContent = dateStr;
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    function logEvent(eventType, extra = {}) {
+      const el = document.getElementById('eventLog');
+      const row = document.createElement('div');
+      const payload = JSON.stringify({
+        event_type: eventType,
+        timestamp: new Date().toISOString(),
+        ...extra
+      });
+      row.textContent = payload;
+      el.prepend(row);
+    }
+
+    function showScreen(name) {
+      ['viewassist', 'ringing', 'info'].forEach(s => {
+        document.getElementById('screen-' + s).classList.toggle('visible', s === name);
+      });
+      document.getElementById('navViewAssist').classList.toggle('active', name === 'viewassist');
+      document.getElementById('navInfo').classList.toggle('active', name === 'info');
+    }
+
+    function stopTimersAndAudio() {
+      clearInterval(fadeTimer);
+      clearTimeout(watchdogTimer);
+      audioEl.pause();
+      audioEl.currentTime = 0;
+      previewing = false;
+      document.getElementById('btnPreview').textContent = 'Probehören';
+    }
+
+    function triggerAlarm(type, streamFail) {
+      stopTimersAndAudio();
+      ringing = true;
+      currentVol = 15;
+      showScreen('ringing');
+      document.getElementById('infoState').textContent = 'KLINGELT';
+
+      if (type === 'nachwecker') {
+        document.getElementById('ringType').textContent = 'NACHWECKER';
+        document.getElementById('ringStatus').textContent = 'Nachwecker · Lokaler Weckton · 90 %';
+        playLocalTone(0.9);
+        logEvent('nachwecker_started', { source: 'tone', volume: 90 });
+        return;
+      }
+
+      document.getElementById('ringType').textContent = type === 'test' ? 'TESTALARM' : 'WECKER';
+      document.getElementById('ringStatus').textContent = streamFail
+        ? 'Test: Simuliere Stream-Ausfall… · 15 %'
+        : 'Verbinde Radiostream (WDR 4)… · 15 %';
+      logEvent('alarm_started', { trigger_type: type, force_stream_fail: streamFail });
+
+      if (streamFail) {
+        watchdogTimer = setTimeout(() => {
+          if (!ringing) return;
+          document.getElementById('ringStatus').textContent = 'Stream-Ausfall · Lokaler Weckton · 85 %';
+          playLocalTone(0.85);
+          logEvent('stream_failed_fallback', { reason: 'fallback_start_timeout', volume: 85 });
+        }, 2500);
+      } else {
+        watchdogTimer = setTimeout(() => {
+          if (!ringing) return;
+          document.getElementById('ringStatus').textContent = 'Radio läuft · WDR 4 · ' + currentVol + ' %';
+          logEvent('stream_ok', { position_ms: 1200 });
+        }, 1200);
+        fadeTimer = setInterval(() => {
+          if (!ringing) return;
+          currentVol = Math.min(70, currentVol + 3);
+          document.getElementById('ringStatus').textContent = 'Radio läuft · WDR 4 · ' + currentVol + ' %';
+        }, 1500);
+      }
+    }
+
+    function triggerEscalation() {
+      if (!ringing) triggerAlarm('weekly', false);
+      clearInterval(fadeTimer);
+      clearTimeout(watchdogTimer);
+      document.getElementById('ringType').textContent = 'WECKER · ESKALATION';
+      document.getElementById('ringStatus').textContent = 'Eskalation · Maximale Lautstärke · 100 %';
+      playLocalTone(1.0);
+      logEvent('escalated', { source: 'tone', volume: 100 });
+    }
+
+    function playLocalTone(vol) {
+      audioEl.src = customToneUrl || '/fallback_alarm.wav';
+      audioEl.volume = Math.max(0.1, Math.min(1, vol));
+      audioEl.play().catch(() => {});
+    }
+
+    function doStop() {
+      ringing = false;
+      stopTimersAndAudio();
+      document.getElementById('infoState').textContent = 'Bereit';
+      document.getElementById('infoLast').textContent = 'Ergebnis: stopped (Nachwecker entschärft)';
+      logEvent('stopped', { disarmed_nachwecker: true });
+      showScreen('viewassist');
+    }
+
+    function doSnooze() {
+      ringing = false;
+      stopTimersAndAudio();
+      document.getElementById('infoState').textContent = 'Bereit';
+      document.getElementById('infoLast').textContent = 'Ergebnis: snoozed (+9 Min, Nachwecker bleibt scharf)';
+      document.getElementById('vaNext').textContent = 'Snooze in 9 Min aktiv · Nachwecker bleibt scharf';
+      logEvent('snoozed', { snooze_minutes: 9 });
+      showScreen('viewassist');
+    }
+
+    function triggerAwake() {
+      const wasRinging = ringing;
+      ringing = false;
+      stopTimersAndAudio();
+      document.getElementById('infoState').textContent = 'Bereit';
+      document.getElementById('infoLast').textContent = 'Ergebnis: awake (Nachwecker & Snooze entschärft)';
+      document.getElementById('vaNext').textContent = 'Wach erkannt (AWAKE) · Nächster Wecker morgen 07:00';
+      logEvent('awake', { was_ringing: wasRinging });
+      if (wasRinging) showScreen('viewassist');
+    }
+
+    function pickCustomTone(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (customToneUrl) URL.revokeObjectURL(customToneUrl);
+      customToneUrl = URL.createObjectURL(file);
+      customToneName = file.name;
+      document.getElementById('toneLabel').textContent = 'Aktiv: Eigene Audiodatei (' + file.name + ')';
+      document.getElementById('toneFeedback').textContent = 'Ausgewählt für Vorschau (auf Android Direct-Boot-sicher gespeichert).';
+    }
+
+    function togglePreview() {
+      if (previewing) {
+        stopTimersAndAudio();
+      } else {
+        previewing = true;
+        document.getElementById('btnPreview').textContent = 'Vorschau stoppen';
+        playLocalTone(0.7);
+      }
+    }
+
+    function resetTone() {
+      stopTimersAndAudio();
+      if (customToneUrl) URL.revokeObjectURL(customToneUrl);
+      customToneUrl = null;
+      customToneName = null;
+      document.getElementById('toneLabel').textContent = 'Aktiv: Eingebauter Standardton (res/raw/fallback_alarm.wav)';
+      document.getElementById('toneFeedback').textContent = 'Zurückgesetzt auf eingebauten Standardton.';
+    }
+
+    logEvent('system_ready', { device: 'Echo Show 5 Preview (960x480)', mqtt: 'simulated' });
+  </script>
+</body>
+</html>
