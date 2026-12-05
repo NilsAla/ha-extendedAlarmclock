@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorBackground">#0B0E14</color>
+    <color name="colorSurface">#151B26</color>
+    <color name="colorSurfaceBorder">#242E40</color>
+    <color name="colorOnBackground">#F4F6FA</color>
+    <color name="colorOnSurfaceMuted">#9AA6BC</color>
+    <color name="colorStopPrimary">#E5484D</color>
+    <color name="colorStopPressed">#C6363B</color>
+    <color name="colorSnoozeSurface">#233046</color>
+    <color name="colorSnoozePressed">#2E3F5C</color>
+    <color name="colorAccentAmber">#F5A524</color>
+    <color name="colorStatusOk">#30A46C</color>
+</resources>

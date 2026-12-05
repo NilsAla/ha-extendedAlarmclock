@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
+    <application
+        android:name=".HaAlarmApplication"
+        android:allowBackup="false"
+        android:directBootAware="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.HaExtendedAlarmClock"
+        android:usesCleartextTraffic="true">
+
+        <!-- Small diagnostic & custom-tone configuration Activity (never replaces launcher) -->
+        <activity
+            android:name=".ui.InfoActivity"
+            android:directBootAware="true"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Fullscreen Alarm Overlay Activity: appears over lockscreen & View Assist only while ringing -->
+        <activity
+            android:name=".ui.AlarmRingingActivity"
+            android:directBootAware="true"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:showForAllUsers="true"
+            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.HaExtendedAlarmClock.Ringing"
+            android:turnScreenOn="true" />
+
+        <!-- Foreground Service handling active ringing, Media3 stream watchdog, fallback, fade & escalation -->
+        <service
+            android:name=".alarm.AlarmRingingService"
+            android:directBootAware="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Foreground Service maintaining decoupled Paho MQTT connection, HA Discovery & heartbeat -->
+        <service
+            android:name=".mqtt.MqttForegroundService"
+            android:directBootAware="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- AlarmManager trigger receiver -->
+        <receiver
+            android:name=".receiver.AlarmTriggerReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+
+        <!-- System lifecycle receiver: Direct Boot, Boot, Package Replaced, Time/Timezone/Date changes -->
+        <receiver
+            android:name=".receiver.SystemEventReceiver"
+            android:directBootAware="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Explicit ADB broadcast interface returning compact JSON via setResultData -->
+        <receiver
+            android:name=".adb.AdbCommandReceiver"
+            android:directBootAware="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="de.alaze.haextendedalarmclock.CMD" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.SET_WEEKLY" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.SET_ONCE" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.CLEAR_ONCE" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.SET_EXCEPTIONS" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.SKIP_NEXT" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.UNSKIP" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.SET_OPTIONS" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.SET_MQTT" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.STOP" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.SNOOZE" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.AWAKE" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.TEST" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.STATUS" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

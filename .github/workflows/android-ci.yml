@@ -1,0 +1,109 @@
+name: Android Build, Tests & Release
+
+on:
+  push:
+    branches: ["main", "master"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Unit-Tests & APK-Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: JDK 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle 8.7 einrichten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Versionsnummer bestimmen
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version_name=${VER}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Unit-Tests ausführen (Terminberechnung, Stream-Watchdog, HA Discovery)
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Testbericht als Artefakt sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+
+      - name: Keystore aus GitHub Secret decodieren (falls vorhanden)
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${GITHUB_WORKSPACE}/release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Keystore erfolgreich decodiert."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::KEYSTORE_BASE64 Secret nicht gesetzt – baue unsigniertes Debug-APK."
+          fi
+
+      - name: Signiertes Release-APK bauen
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/release.jks
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "ha-extended-alarm-clock-${APP_VERSION_NAME}.apk"
+
+      - name: Fallback Debug-APK bauen (solange Secrets noch fehlen)
+        if: steps.signing.outputs.signed != 'true'
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          gradle assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk "ha-extended-alarm-clock-${APP_VERSION_NAME}-debug.apk"
+
+      - name: APK als Build-Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: ha-extended-alarm-clock-apk
+          path: ha-extended-alarm-clock-*.apk
+
+      - name: GitHub Release bei Tag v* erstellen
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "HA Extended Alarm Clock ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: ha-extended-alarm-clock-*.apk
+
+      - name: Temporären Keystore entfernen
+        if: always()
+        run: rm -f "${GITHUB_WORKSPACE}/release.jks"

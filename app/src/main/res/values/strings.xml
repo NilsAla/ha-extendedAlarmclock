@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HA Extended Alarm Clock</string>
+    <string name="btn_stop">STOPP</string>
+    <string name="btn_snooze_format">SNOOZE (+%1$d Min)</string>
+    <string name="btn_pick_tone">Audiodatei wählen</string>
+    <string name="btn_preview_tone">Probehören</string>
+    <string name="btn_preview_stop">Vorschau stoppen</string>
+    <string name="btn_reset_tone">Standardton</string>
+</resources>
