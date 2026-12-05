@@ -20,8 +20,7 @@ class SystemEventReceiver : BroadcastReceiver() {
 
         app.alarmController.recalculateAndSchedule("system:$action")
 
-        if (app.stateStore.getSnapshot().mqtt.isConfigured) {
-            MqttForegroundService.startOrReconnect(context.applicationContext)
-        }
+        // Keep background service & local Web-UI alive after reboot or OTA update
+        MqttForegroundService.startOrReconnect(context.applicationContext)
     }
 }

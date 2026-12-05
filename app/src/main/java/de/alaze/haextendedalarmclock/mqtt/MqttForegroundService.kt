@@ -59,7 +59,10 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification("Initialisiere MQTT…"))
+        if (app.stateStore.getSnapshot().web.enabled && !app.localWebServer.isRunning) {
+            app.localWebServer.start()
+        }
+        startForeground(NOTIFICATION_ID, buildNotification("Dienst aktiv · Web-UI :${app.localWebServer.boundPort}"))
         app.stateStore.addListener(this)
         AlarmEventBus.addListener(this)
     }
@@ -79,11 +82,12 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
         if (destroyed) return
         val cfg = app.stateStore.getSnapshot().mqtt
         if (!cfg.isConfigured) {
-            AlarmLog.i("MQTT nicht konfiguriert -> warte auf SET_MQTT")
+            AlarmLog.i("MQTT nicht konfiguriert -> warte auf Web-UI oder SET_MQTT")
             disconnectInternal()
             isConnected = false
             lastError = "Nicht konfiguriert"
-            updateNotification("MQTT nicht konfiguriert")
+            val webHint = if (app.localWebServer.isRunning) "Web-UI :${app.localWebServer.boundPort} · " else ""
+            updateNotification("${webHint}MQTT nicht konfiguriert")
             return
         }
 
@@ -139,7 +143,8 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
             isConnected = true
             lastError = null
             AlarmLog.i("MQTT verbunden mit $brokerUri")
-            updateNotification("MQTT verbunden (${cfg.host})")
+            val webHint = if (app.localWebServer.isRunning) " · Web-UI :${app.localWebServer.boundPort}" else ""
+            updateNotification("MQTT verbunden (${cfg.host})$webHint")
 
             // Self-check AlarmManager on every MQTT connect as required
             runCatching {

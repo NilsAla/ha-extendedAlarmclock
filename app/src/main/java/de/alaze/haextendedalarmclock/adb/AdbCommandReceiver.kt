@@ -31,10 +31,14 @@ class AdbCommandReceiver : BroadcastReceiver() {
         try {
             when (cmd.uppercase()) {
                 "STATUS" -> {
+                    val web = app.localWebServer
                     val json = controller.buildStatusJson(
                         mqttConnected = MqttForegroundService.isConnected,
                         mqttLastError = MqttForegroundService.lastError,
-                        lastHeartbeatIso = MqttForegroundService.lastHeartbeatIso
+                        lastHeartbeatIso = MqttForegroundService.lastHeartbeatIso,
+                        webRunning = web.isRunning,
+                        webUrl = web.getDisplayUrl(),
+                        webPort = web.boundPort
                     )
                     respondOk(json)
                 }
@@ -257,6 +261,16 @@ class AdbCommandReceiver : BroadcastReceiver() {
                         put("cmd", "OTA_UPDATE")
                         put("started", true)
                         put("force", force)
+                    })
+                }
+
+                "RESET_WEB_PASS" -> {
+                    controller.clearWebPassword()
+                    app.localWebServer.authManager.invalidateAllSessions()
+                    respondOk(JSONObject().apply {
+                        put("ok", true)
+                        put("cmd", "RESET_WEB_PASS")
+                        put("reset", true)
                     })
                 }
 

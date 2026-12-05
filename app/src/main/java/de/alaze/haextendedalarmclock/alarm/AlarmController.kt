@@ -269,18 +269,24 @@ class AlarmController(
         clientId: String?,
         topicPrefix: String?,
         deviceName: String?,
-        useTls: Boolean?
+        useTls: Boolean?,
+        clearPassword: Boolean = false
     ): Result<MqttConfig> {
         if (port != null && port !in 1..65535) {
             return Result.failure(IllegalArgumentException("Ungültiger MQTT-Port: $port"))
         }
         val updated = store.update { snap ->
+            val newPass = when {
+                clearPassword -> ""
+                password != null -> password
+                else -> snap.mqtt.password
+            }
             snap.copy(
                 mqtt = snap.mqtt.copy(
                     host = host?.trim() ?: snap.mqtt.host,
                     port = port ?: snap.mqtt.port,
-                    username = username ?: snap.mqtt.username,
-                    password = password ?: snap.mqtt.password,
+                    username = username?.trim() ?: snap.mqtt.username,
+                    password = newPass,
                     clientId = clientId?.trim() ?: snap.mqtt.clientId,
                     topicPrefix = topicPrefix?.trim() ?: snap.mqtt.topicPrefix,
                     deviceName = deviceName?.trim()?.ifBlank { snap.mqtt.deviceName } ?: snap.mqtt.deviceName,
@@ -296,7 +302,8 @@ class AlarmController(
     fun setOtaConfig(
         githubRepo: String?,
         githubToken: String?,
-        directApkUrl: String?
+        directApkUrl: String?,
+        clearToken: Boolean = false
     ): Result<OtaConfig> {
         if (githubRepo != null && githubRepo.isNotBlank() && !ValidationUtils.isValidGithubRepo(githubRepo)) {
             return Result.failure(IllegalArgumentException("Ungültiges GitHub-Repo '$githubRepo' (erwartet owner/repo)"))
@@ -305,16 +312,45 @@ class AlarmController(
             return Result.failure(IllegalArgumentException("Direkt-URL muss mit http:// oder https:// beginnen"))
         }
         val updated = store.update { snap ->
+            val newToken = when {
+                clearToken -> ""
+                githubToken != null -> githubToken.trim()
+                else -> snap.ota.githubToken
+            }
             snap.copy(
                 ota = snap.ota.copy(
                     githubRepo = githubRepo?.trim() ?: snap.ota.githubRepo,
-                    githubToken = githubToken?.trim() ?: snap.ota.githubToken,
+                    githubToken = newToken,
                     directApkUrl = directApkUrl?.trim() ?: snap.ota.directApkUrl
                 )
             )
         }
         AlarmLog.i("OTA-Konfiguration aktualisiert (repo=${updated.ota.githubRepo}, hasToken=${updated.ota.hasToken}, hasDirectUrl=${updated.ota.directApkUrl.isNotBlank()})")
         return Result.success(updated.ota)
+    }
+
+    fun setWebPasswordCredentials(hash: String, salt: String) {
+        store.update { snap ->
+            snap.copy(
+                web = snap.web.copy(
+                    passwordHash = hash,
+                    passwordSalt = salt
+                )
+            )
+        }
+        AlarmLog.i("Web-UI Passwort wurde aktualisiert")
+    }
+
+    fun clearWebPassword() {
+        store.update { snap ->
+            snap.copy(
+                web = snap.web.copy(
+                    passwordHash = "",
+                    passwordSalt = ""
+                )
+            )
+        }
+        AlarmLog.i("Web-UI Passwort wurde zurückgesetzt")
     }
 
     fun triggerOtaUpdateInBackground(
@@ -352,7 +388,6 @@ class AlarmController(
     @Synchronized
     fun onAlarmTriggered(alarmType: AlarmType, triggerEpochMs: Long, forceStreamFail: Boolean) {
         val nowMs = System.currentTimeMillis()
-        val snap = store.getSnapshot()
         val isTest = alarmType == AlarmType.TEST
 
         if (!isTest) {
@@ -599,24 +634,34 @@ class AlarmController(
     fun buildStatusJson(
         mqttConnected: Boolean,
         mqttLastError: String?,
-        lastHeartbeatIso: String?
+        lastHeartbeatIso: String?,
+        webRunning: Boolean = false,
+        webUrl: String? = null,
+        webPort: Int = 8080
     ): JSONObject {
         val snap = store.getSnapshot()
         val ringing = store.getRingingState()
         val now = ZonedDateTime.now()
         val next = AlarmScheduler.computeNextAlarm(snap, now)
         val scheduledInSystem = systemAlarmManager.isMainAlarmScheduled(next?.triggerAtEpochMs)
+        val exceptionsArr = JSONArray().apply {
+            snap.exceptionDates.sorted().forEach { put(it.toString()) }
+        }
 
         return JSONObject().apply {
             put("ok", true)
             put("app_version", BuildConfig.VERSION_NAME)
+            put("server_time_iso", ValidationUtils.formatIso(System.currentTimeMillis(), ZoneId.systemDefault()))
             put("next_alarm_iso", next?.isoString() ?: JSONObject.NULL)
             put("next_alarm_type", (next?.type ?: AlarmType.NONE).wireValue)
             put("alarm_scheduled_in_system", scheduledInSystem)
             put("skip_next", AlarmScheduler.isSkipActive(snap, now))
             put("ringing", ringing.isRinging)
+            put("active_type", ringing.activeType.wireValue)
             put("source", ringing.audioSource.wireValue)
             put("escalated", ringing.escalated)
+            put("current_volume", ringing.currentVolumePercent)
+            put("stream_status", ringing.streamStatusText)
             put("weekly", JSONObject().apply {
                 put("enabled", snap.weekly.enabled)
                 put("time", snap.weekly.time)
@@ -624,6 +669,7 @@ class AlarmController(
             })
             put("once", snap.onceDateTimeIso ?: JSONObject.NULL)
             put("exceptions_count", snap.exceptionDates.size)
+            put("exceptions", exceptionsArr)
             put("options", JSONObject().apply {
                 put("stream_url", snap.options.streamUrl)
                 put("fade_start", snap.options.fadeStartPercent)
@@ -647,9 +693,13 @@ class AlarmController(
                 put("connected", mqttConnected)
                 put("host", snap.mqtt.host)
                 put("port", snap.mqtt.port)
+                put("username", snap.mqtt.username)
+                put("has_password", snap.mqtt.hasPassword)
+                put("client_id", snap.mqtt.clientId)
                 put("tls", snap.mqtt.useTls)
                 put("device_name", snap.mqtt.deviceName)
                 put("prefix", snap.mqtt.effectiveTopicPrefix())
+                put("prefix_raw", snap.mqtt.topicPrefix)
                 put("last_heartbeat", lastHeartbeatIso ?: JSONObject.NULL)
                 put("last_error", mqttLastError ?: JSONObject.NULL)
                 // SECURITY: password is NEVER serialized here
@@ -659,6 +709,13 @@ class AlarmController(
                 put("has_token", snap.ota.hasToken)
                 put("direct_url", snap.ota.directApkUrl.ifBlank { JSONObject.NULL })
                 // SECURITY: githubToken is NEVER serialized here
+            })
+            put("web", JSONObject().apply {
+                put("running", webRunning)
+                put("port", webPort)
+                put("url", webUrl ?: JSONObject.NULL)
+                put("has_password", snap.web.hasPassword)
+                // SECURITY: passwordHash and passwordSalt are NEVER serialized here
             })
         }
     }

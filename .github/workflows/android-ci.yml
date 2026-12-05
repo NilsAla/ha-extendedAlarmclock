@@ -6,6 +6,12 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional: GitHub Release erstellen (z. B. v1.1.0). Leer lassen für normalen Build."
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -30,19 +36,38 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Versionsnummer bestimmen
+      - name: Versionsnummer & Release-Tag bestimmen
         id: version
         shell: bash
+        env:
+          INPUT_RELEASE_TAG: ${{ github.event.inputs.release_tag }}
         run: |
+          RELEASE_TAG=""
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VER="${GITHUB_REF#refs/tags/v}"
+            RELEASE_TAG="${GITHUB_REF#refs/tags/}"
+          elif [ -n "${INPUT_RELEASE_TAG}" ]; then
+            CLEAN_TAG="${INPUT_RELEASE_TAG#v}"
+            CLEAN_TAG="${CLEAN_TAG#V}"
+            if [[ ! "${CLEAN_TAG}" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+              echo "::error::Ungültiger release_tag '${INPUT_RELEASE_TAG}' (erwartet z. B. v1.1.0)"
+              exit 1
+            fi
+            RELEASE_TAG="v${CLEAN_TAG}"
+          fi
+
+          if [ -n "${RELEASE_TAG}" ]; then
+            VER="${RELEASE_TAG#v}"
+            echo "create_release=true" >> "$GITHUB_OUTPUT"
+            echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
           else
             VER="1.0.${GITHUB_RUN_NUMBER}"
+            echo "create_release=false" >> "$GITHUB_OUTPUT"
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
           fi
           echo "version_name=${VER}" >> "$GITHUB_OUTPUT"
           echo "version_code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      - name: Unit-Tests ausführen (Terminberechnung, Stream-Watchdog, HA Discovery)
+      - name: Unit-Tests ausführen (Terminberechnung, Stream-Watchdog, HA Discovery, Web-UI)
         run: gradle testDebugUnitTest --stacktrace
 
       - name: Testbericht als Artefakt sichern
@@ -96,11 +121,12 @@ jobs:
           name: ha-extended-alarm-clock-apk
           path: ha-extended-alarm-clock-*.apk
 
-      - name: GitHub Release bei Tag v* erstellen
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: GitHub Release erstellen (Tag v* oder manueller Release-Start)
+        if: steps.version.outputs.create_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          name: "HA Extended Alarm Clock ${{ github.ref_name }}"
+          tag_name: ${{ steps.version.outputs.release_tag }}
+          name: "HA Extended Alarm Clock ${{ steps.version.outputs.release_tag }}"
           generate_release_notes: true
           files: ha-extended-alarm-clock-*.apk
 

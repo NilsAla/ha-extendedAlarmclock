@@ -13,6 +13,7 @@ import de.alaze.haextendedalarmclock.model.MqttConfig
 import de.alaze.haextendedalarmclock.model.OtaConfig
 import de.alaze.haextendedalarmclock.model.RingingState
 import de.alaze.haextendedalarmclock.model.RuntimeState
+import de.alaze.haextendedalarmclock.model.WebServerConfig
 import de.alaze.haextendedalarmclock.model.WeeklyConfig
 import de.alaze.haextendedalarmclock.util.AlarmLog
 import org.json.JSONArray
@@ -228,6 +229,13 @@ class AlarmStateStore(context: Context) {
             directApkUrl = prefs.getString(KEY_OTA_DIRECT_URL, "") ?: ""
         )
 
+        val web = WebServerConfig(
+            enabled = prefs.getBoolean(KEY_WEB_ENABLED, true),
+            port = prefs.getInt(KEY_WEB_PORT, WebServerConfig.DEFAULT_PORT).coerceIn(1024, 65535),
+            passwordHash = prefs.getString(KEY_WEB_PASS_HASH, "") ?: "",
+            passwordSalt = prefs.getString(KEY_WEB_PASS_SALT, "") ?: ""
+        )
+
         return AlarmSnapshot(
             weekly = weekly,
             onceDateTimeIso = prefs.getString(KEY_ONCE_ISO, null)?.takeIf { it.isNotBlank() },
@@ -236,7 +244,8 @@ class AlarmStateStore(context: Context) {
             runtime = runtime,
             lastRun = lastRun,
             mqtt = mqtt,
-            ota = ota
+            ota = ota,
+            web = web
         )
     }
 
@@ -288,6 +297,11 @@ class AlarmStateStore(context: Context) {
             putString(KEY_OTA_REPO, s.ota.githubRepo)
             putString(KEY_OTA_TOKEN, s.ota.githubToken)
             putString(KEY_OTA_DIRECT_URL, s.ota.directApkUrl)
+
+            putBoolean(KEY_WEB_ENABLED, s.web.enabled)
+            putInt(KEY_WEB_PORT, s.web.port)
+            putString(KEY_WEB_PASS_HASH, s.web.passwordHash)
+            putString(KEY_WEB_PASS_SALT, s.web.passwordSalt)
         }.commit()
     }
 
@@ -345,5 +359,10 @@ class AlarmStateStore(context: Context) {
         private const val KEY_OTA_REPO = "ota_github_repo"
         private const val KEY_OTA_TOKEN = "ota_github_token"
         private const val KEY_OTA_DIRECT_URL = "ota_direct_url"
+
+        private const val KEY_WEB_ENABLED = "web_enabled"
+        private const val KEY_WEB_PORT = "web_port"
+        private const val KEY_WEB_PASS_HASH = "web_pass_hash"
+        private const val KEY_WEB_PASS_SALT = "web_pass_salt"
     }
 }

@@ -108,6 +108,7 @@
                 <action android:name="de.alaze.haextendedalarmclock.CMD.STATUS" />
                 <action android:name="de.alaze.haextendedalarmclock.CMD.SET_OTA" />
                 <action android:name="de.alaze.haextendedalarmclock.CMD.OTA_UPDATE" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.RESET_WEB_PASS" />
             </intent-filter>
         </receiver>
 

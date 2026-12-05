@@ -39,6 +39,9 @@ class InfoActivity : AppCompatActivity(), AlarmStateStore.Listener {
     private lateinit var tvOtaStatus: TextView
     private lateinit var btnOtaCheck: Button
     private lateinit var btnOtaInstall: Button
+    private lateinit var tvWebUrl: TextView
+    private lateinit var tvWebStatus: TextView
+    private lateinit var btnResetWebPass: Button
 
     private lateinit var previewPlayer: LocalTonePlayer
     private var isPreviewing = false
@@ -87,6 +90,9 @@ class InfoActivity : AppCompatActivity(), AlarmStateStore.Listener {
         tvOtaStatus = findViewById(R.id.tvOtaStatus)
         btnOtaCheck = findViewById(R.id.btnOtaCheck)
         btnOtaInstall = findViewById(R.id.btnOtaInstall)
+        tvWebUrl = findViewById(R.id.tvWebUrl)
+        tvWebStatus = findViewById(R.id.tvWebStatus)
+        btnResetWebPass = findViewById(R.id.btnResetWebPass)
 
         tvVersion.text = "v${BuildConfig.VERSION_NAME}"
 
@@ -134,6 +140,13 @@ class InfoActivity : AppCompatActivity(), AlarmStateStore.Listener {
             } else {
                 runOtaCheck(autoInstall = true)
             }
+        }
+
+        btnResetWebPass.setOnClickListener {
+            app.alarmController.clearWebPassword()
+            app.localWebServer.authManager.invalidateAllSessions()
+            tvWebStatus.text = "Web-Passwort zurückgesetzt – beim nächsten Aufruf im Browser neu festlegen."
+            renderState(app.stateStore.getSnapshot(), app.stateStore.getRingingState())
         }
 
         app.stateStore.addListener(this)
@@ -291,7 +304,7 @@ class InfoActivity : AppCompatActivity(), AlarmStateStore.Listener {
 
         val mqtt = snapshot.mqtt
         tvMqttStatus.text = when {
-            !mqtt.isConfigured -> "Nicht konfiguriert (per ADB SET_MQTT einrichten)"
+            !mqtt.isConfigured -> "Nicht konfiguriert (über Web-UI oder ADB einrichten)"
             MqttForegroundService.isConnected ->
                 "Verbunden mit ${mqtt.host}:${mqtt.port} (${mqtt.effectiveTopicPrefix()})\nLetzter Heartbeat: ${MqttForegroundService.lastHeartbeatIso ?: "-"}"
             else ->
@@ -313,5 +326,18 @@ class InfoActivity : AppCompatActivity(), AlarmStateStore.Listener {
             ota.hasToken -> "Quelle: GitHub ${ota.githubRepo} (Token aktiv)"
             else -> "Quelle: GitHub ${ota.githubRepo} (öffentlich)"
         }
+
+        val webServer = app.localWebServer
+        tvWebUrl.text = if (webServer.isRunning) {
+            webServer.getDisplayUrl() ?: "http://<WLAN-IP>:${webServer.boundPort}"
+        } else {
+            "Webserver gestoppt"
+        }
+        tvWebStatus.text = if (snapshot.web.hasPassword) {
+            "Aktiv · Passwortschutz eingerichtet (Port ${webServer.boundPort})"
+        } else {
+            "Aktiv · Beim ersten Aufruf im Browser Passwort festlegen (Port ${webServer.boundPort})"
+        }
+        btnResetWebPass.isEnabled = snapshot.web.hasPassword
     }
 }

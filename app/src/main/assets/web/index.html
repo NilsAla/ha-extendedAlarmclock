@@ -1,0 +1,1651 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HA Extended Alarm Clock — Lokale Verwaltung</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-hover: #172033;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-hover: #fbbf24;
+      --accent-ink: #0b1120;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --radius: 10px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.5;
+      letter-spacing: 0.01em;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hidden { display: none !important; }
+
+    button, input, select {
+      font-family: inherit;
+      font-size: 14px;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* --- Auth Screen --- */
+    .auth-shell {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .auth-panel {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 32px;
+    }
+
+    .auth-brand {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 0 0 8px 0;
+    }
+
+    .auth-title {
+      font-size: 24px;
+      font-weight: 600;
+      margin: 0 0 8px 0;
+      text-wrap: balance;
+    }
+
+    .auth-desc {
+      margin: 0 0 24px 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    /* --- Main Workspace Layout --- */
+    .app-shell {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 248px 1fr;
+    }
+
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+      padding: 0 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-meta {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 4px 12px 0;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      text-align: left;
+      padding: 10px 12px;
+      min-height: 42px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .nav-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .nav-btn.active {
+      background: rgba(245, 158, 11, 0.14);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding: 12px 12px 0;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .main-column {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .topbar {
+      height: 64px;
+      padding: 0 32px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      background: var(--bg);
+    }
+
+    .breadcrumb {
+      font-size: 14px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .breadcrumb strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .content {
+      padding: 32px;
+      max-width: 1120px;
+      width: 100%;
+    }
+
+    /* --- Feedback Banner --- */
+    .feedback {
+      margin-bottom: 24px;
+      padding: 12px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .feedback.ok { border-color: rgba(34, 197, 94, 0.5); color: #bbf7d0; }
+    .feedback.error { border-color: rgba(239, 68, 68, 0.55); color: #fecaca; }
+
+    /* --- Section & Grid --- */
+    .section-header {
+      margin-bottom: 20px;
+    }
+
+    .section-title {
+      font-size: 22px;
+      font-weight: 600;
+      margin: 0 0 4px 0;
+    }
+
+    .section-sub {
+      margin: 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 24px;
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .kpi-value {
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .kpi-meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .text-ok { color: var(--ok); }
+    .text-warn { color: var(--warn); }
+    .text-danger { color: var(--danger); }
+    .text-muted { color: var(--muted); }
+
+    .panel-title {
+      font-size: 16px;
+      font-weight: 600;
+      margin: 0 0 4px 0;
+    }
+
+    .panel-desc {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 0 0 20px 0;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 20px 0;
+    }
+
+    /* --- Key-Value Table --- */
+    .kv-list {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .kv-list tr {
+      border-bottom: 1px solid var(--border);
+    }
+
+    .kv-list tr:last-child {
+      border-bottom: 0;
+    }
+
+    .kv-list th {
+      text-align: left;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 10px 12px 10px 0;
+      width: 220px;
+      font-size: 13px;
+    }
+
+    .kv-list td {
+      padding: 10px 0;
+      color: var(--text);
+      font-size: 14px;
+      word-break: break-word;
+    }
+
+    /* --- Forms --- */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px 20px;
+    }
+
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .form-field.full {
+      grid-column: 1 / -1;
+    }
+
+    label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .field-hint {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    input[type="time"],
+    input[type="date"],
+    input[type="datetime-local"],
+    input[type="url"] {
+      width: 100%;
+      min-height: 42px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      transition: border-color 140ms ease;
+    }
+
+    input:focus {
+      border-color: var(--accent);
+      outline: none;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 42px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .check-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* --- Buttons --- */
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-hover);
+      color: var(--text);
+      min-height: 40px;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: #1e293b;
+      border-color: #475569;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: var(--danger-hover);
+      border-color: var(--danger-hover);
+    }
+
+    /* --- Weekday Selector --- */
+    .day-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .day-btn {
+      min-width: 48px;
+      min-height: 42px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--muted);
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .day-btn.selected {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    /* --- Exception List --- */
+    .exc-list {
+      list-style: none;
+      margin: 16px 0 0;
+      padding: 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .exc-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .exc-add-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .exc-add-row input[type="date"] {
+      max-width: 220px;
+    }
+
+    @media (max-width: 960px) {
+      .app-shell {
+        grid-template-columns: 1fr;
+      }
+      .sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+        padding: 14px 16px;
+        gap: 12px;
+      }
+      .nav-list {
+        flex-direction: row;
+        overflow-x: auto;
+        padding-bottom: 4px;
+      }
+      .sidebar-footer {
+        display: none;
+      }
+      .topbar {
+        padding: 0 16px;
+      }
+      .content {
+        padding: 20px 16px;
+      }
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 540px) {
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Auth / First-Run Setup View -->
+  <main id="authShell" class="auth-shell">
+    <section class="auth-panel" aria-live="polite">
+      <p class="auth-brand">HA Extended Alarm Clock · <span id="authVersion" class="mono">v-</span></p>
+      <h1 id="authHeading" class="auth-title">Verbinde mit Echo Show 5…</h1>
+      <p id="authDesc" class="auth-desc">Prüfe lokalen Zugriffsstatus.</p>
+
+      <div id="authError" class="feedback error hidden" role="alert">
+        <span id="authErrorText"></span>
+      </div>
+
+      <!-- First-Run Setup Form -->
+      <form id="setupForm" class="hidden" novalidate>
+        <div class="form-field" style="margin-bottom: 14px;">
+          <label for="setupPassword">Neues Web-Passwort (mind. 4 Zeichen)</label>
+          <input id="setupPassword" type="password" autocomplete="new-password" required minlength="4" />
+        </div>
+        <div class="form-field" style="margin-bottom: 20px;">
+          <label for="setupPasswordConfirm">Passwort bestätigen</label>
+          <input id="setupPasswordConfirm" type="password" autocomplete="new-password" required minlength="4" />
+        </div>
+        <button id="btnSetupSubmit" type="submit" class="btn btn-primary" style="width: 100%;">
+          Passwort festlegen &amp; anmelden
+        </button>
+      </form>
+
+      <!-- Login Form -->
+      <form id="loginForm" class="hidden" novalidate>
+        <div class="form-field" style="margin-bottom: 20px;">
+          <label for="loginPassword">Web-UI Passwort</label>
+          <input id="loginPassword" type="password" autocomplete="current-password" required />
+        </div>
+        <button id="btnLoginSubmit" type="submit" class="btn btn-primary" style="width: 100%;">
+          Anmelden
+        </button>
+        <p class="field-hint" style="margin-top: 14px;">
+          Passwort vergessen? Direkt am Echo Show 5 in der App oder per ADB (<span class="mono">RESET_WEB_PASS</span>) zurücksetzen.
+        </p>
+      </form>
+    </section>
+  </main>
+
+  <!-- Authenticated Admin Workspace -->
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div>
+        <div class="brand-title">HA Extended Alarm</div>
+        <div class="brand-meta">
+          <span id="sidebarVersion" class="mono">v-</span> · <span id="sidebarDevice">Echo Show 5</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Bereiche">
+        <button type="button" class="nav-btn active" data-tab="overview">Übersicht</button>
+        <button type="button" class="nav-btn" data-tab="alarms">Wecker &amp; Ausnahmen</button>
+        <button type="button" class="nav-btn" data-tab="audio">Audio &amp; Ablauf</button>
+        <button type="button" class="nav-btn" data-tab="mqtt">MQTT / Home Assistant</button>
+        <button type="button" class="nav-btn" data-tab="ota">OTA-Update</button>
+        <button type="button" class="nav-btn" data-tab="security">Sicherheit</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="field-hint">Lokales WLAN · <span id="sidebarClock" class="mono">--:--</span></div>
+        <button id="btnSidebarLogout" type="button" class="btn">Abmelden</button>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="breadcrumb">
+          HA Extended Alarm Clock / <strong id="topbarSectionTitle">Übersicht</strong>
+        </div>
+        <div class="topbar-actions">
+          <button id="btnRefresh" type="button" class="btn">Aktualisieren</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div id="globalFeedback" class="feedback hidden" role="status" aria-live="polite">
+          <span id="globalFeedbackText"></span>
+          <button id="btnDismissFeedback" type="button" class="btn" style="min-height: 32px; padding: 4px 10px;">Schließen</button>
+        </div>
+
+        <!-- TAB 1: OVERVIEW -->
+        <section id="tab-overview" class="tab-view">
+          <div class="section-header">
+            <h1 class="section-title">Live-Status &amp; Steuerung</h1>
+            <p class="section-sub">Alle lokalen Weckerdaten direkt vom Echo Show 5.</p>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi">
+              <div class="kpi-label">Nächster Wecker</div>
+              <div id="kpiNextAlarm" class="kpi-value mono">--</div>
+              <div id="kpiNextAlarmMeta" class="kpi-meta">--</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">Wecker-Zustand</div>
+              <div id="kpiRinging" class="kpi-value">Bereit</div>
+              <div id="kpiRingingMeta" class="kpi-meta">--</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">MQTT / Home Assistant</div>
+              <div id="kpiMqtt" class="kpi-value">--</div>
+              <div id="kpiMqttMeta" class="kpi-meta">--</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">AlarmManager</div>
+              <div id="kpiSystemAlarm" class="kpi-value">--</div>
+              <div id="kpiSystemAlarmMeta" class="kpi-meta">--</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2 class="panel-title">Schnellaktionen</h2>
+            <p class="panel-desc">Aktionen werden sofort auf dem Echo Show 5 ausgeführt.</p>
+            <div class="btn-row" style="margin-top: 0;">
+              <button type="button" class="btn btn-primary" data-action="test">Test in 10 s</button>
+              <button type="button" class="btn" data-action="test_stream_fail">Test Stream-Fail (10 s)</button>
+              <button id="btnToggleSkip" type="button" class="btn" data-action="skip_next">Nächsten aussetzen</button>
+              <button type="button" class="btn" data-action="awake">Ich bin wach</button>
+              <button type="button" class="btn" data-action="snooze">Snooze</button>
+              <button type="button" class="btn btn-danger" data-action="stop">Stopp</button>
+              <button type="button" class="btn" data-action="self_check">AlarmManager prüfen</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2 class="panel-title">Diagnose &amp; Letzter Weckvorgang</h2>
+            <p class="panel-desc">Aktuelle Systemdaten und letztes Ergebnis.</p>
+            <table class="kv-list">
+              <tbody>
+                <tr><th>Letztes Ergebnis</th><td id="diagLastResult">--</td></tr>
+                <tr><th>Letzter Zeitstempel</th><td id="diagLastTs" class="mono">--</td></tr>
+                <tr><th>Wöchentlicher Plan</th><td id="diagWeekly">--</td></tr>
+                <tr><th>Einmalwecker</th><td id="diagOnce" class="mono">--</td></tr>
+                <tr><th>Ausnahmetage</th><td id="diagExceptions">--</td></tr>
+                <tr><th>Fallback-Weckton</th><td id="diagTone">--</td></tr>
+                <tr><th>MQTT Heartbeat</th><td id="diagHeartbeat" class="mono">--</td></tr>
+                <tr><th>Web-Adresse</th><td id="diagWebUrl" class="mono">--</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- TAB 2: ALARMS & EXCEPTIONS -->
+        <section id="tab-alarms" class="tab-view hidden">
+          <div class="section-header">
+            <h1 class="section-title">Wecker &amp; Ausnahmen</h1>
+            <p class="section-sub">Wochenplan, Einmalwecker und Urlaubs-/Feiertagsausnahmen.</p>
+          </div>
+
+          <div class="panel">
+            <h2 class="panel-title">Wöchentlicher Wecker</h2>
+            <p class="panel-desc">Greift an ausgewählten Wochentagen, außer an eingetragenen Ausnahmedaten.</p>
+            <form id="weeklyForm">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label class="check-row">
+                    <input id="weeklyEnabled" type="checkbox" />
+                    <span>Wöchentlicher Wecker aktiviert</span>
+                  </label>
+                </div>
+                <div class="form-field">
+                  <label for="weeklyTime">Uhrzeit (HH:MM)</label>
+                  <input id="weeklyTime" type="time" required class="mono" />
+                </div>
+                <div class="form-field full">
+                  <label>Wochentage</label>
+                  <div id="weekdayBar" class="day-bar">
+                    <button type="button" class="day-btn" data-day="1">Mo</button>
+                    <button type="button" class="day-btn" data-day="2">Di</button>
+                    <button type="button" class="day-btn" data-day="3">Mi</button>
+                    <button type="button" class="day-btn" data-day="4">Do</button>
+                    <button type="button" class="day-btn" data-day="5">Fr</button>
+                    <button type="button" class="day-btn" data-day="6">Sa</button>
+                    <button type="button" class="day-btn" data-day="7">So</button>
+                  </div>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">Wochenplan speichern</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel">
+            <h2 class="panel-title">Einmaliger Wecker</h2>
+            <p class="panel-desc">Klingelt unabhängig von Ausnahmetagen und löscht sich danach automatisch.</p>
+            <form id="onceForm">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="onceDateTime">Datum &amp; Uhrzeit</label>
+                  <input id="onceDateTime" type="datetime-local" class="mono" />
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">Einmalwecker speichern</button>
+                <button id="btnClearOnce" type="button" class="btn">Einmalwecker löschen</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel">
+            <h2 class="panel-title">Ausnahmetage</h2>
+            <p class="panel-desc">An diesen Daten wird der wöchentliche Wecker automatisch übersprungen.</p>
+            <div class="exc-add-row">
+              <input id="newExceptionDate" type="date" class="mono" />
+              <button id="btnAddException" type="button" class="btn">Datum hinzufügen</button>
+              <button id="btnSaveExceptions" type="button" class="btn btn-primary">Ausnahmen speichern</button>
+            </div>
+            <ul id="exceptionsList" class="exc-list"></ul>
+            <p id="exceptionsEmpty" class="field-hint" style="margin-top: 12px;">Keine Ausnahmetage hinterlegt.</p>
+          </div>
+        </section>
+
+        <!-- TAB 3: AUDIO & BEHAVIOR -->
+        <section id="tab-audio" class="tab-view hidden">
+          <div class="section-header">
+            <h1 class="section-title">Audio &amp; Weckablauf</h1>
+            <p class="section-sub">Radiostream, Lautstärke-Fade, Eskalation, Auto-Ende und Nachwecker.</p>
+          </div>
+
+          <div class="panel">
+            <form id="optionsForm">
+              <div class="form-grid">
+                <div class="form-field full">
+                  <label for="optStreamUrl">Internetradio Stream-URL (http/https)</label>
+                  <input id="optStreamUrl" type="url" required placeholder="https://..." />
+                  <span class="field-hint">Bei Stream-Ausfall greift automatisch der lokale Weckton.</span>
+                </div>
+                <div class="form-field">
+                  <label for="optFadeStart">Fade-Startlautstärke (%)</label>
+                  <input id="optFadeStart" type="number" min="0" max="100" required class="mono" />
+                </div>
+                <div class="form-field">
+                  <label for="optTargetVol">Ziellautstärke (%)</label>
+                  <input id="optTargetVol" type="number" min="0" max="100" required class="mono" />
+                </div>
+                <div class="form-field">
+                  <label for="optFadeSec">Fade-Dauer (Sekunden)</label>
+                  <input id="optFadeSec" type="number" min="0" max="600" required class="mono" />
+                </div>
+                <div class="form-field">
+                  <label for="optEscalation">Eskalation auf 100 % nach (Minuten)</label>
+                  <input id="optEscalation" type="number" min="1" max="120" required class="mono" />
+                </div>
+                <div class="form-field">
+                  <label for="optAutoEnd">Automatisches Ende nach (Minuten)</label>
+                  <input id="optAutoEnd" type="number" min="1" max="180" required class="mono" />
+                </div>
+                <div class="form-field">
+                  <label for="optNachwecker">Nachwecker-Versatz ab Originalzeit (Minuten)</label>
+                  <input id="optNachwecker" type="number" min="5" max="240" required class="mono" />
+                </div>
+                <div class="form-field">
+                  <label for="optSnooze">Snooze-Dauer (Minuten)</label>
+                  <input id="optSnooze" type="number" min="1" max="60" required class="mono" />
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">Audio-Optionen speichern</button>
+                <button id="btnResetWdr4" type="button" class="btn">Standard-Stream (WDR 4)</button>
+                <button id="btnResetCustomTone" type="button" class="btn">Eigener Ton zurücksetzen</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 4: MQTT -->
+        <section id="tab-mqtt" class="tab-view hidden">
+          <div class="section-header">
+            <h1 class="section-title">MQTT &amp; Home Assistant</h1>
+            <p class="section-sub">Broker-Zugangsdaten bequem im Browser einrichten – ganz ohne ADB.</p>
+          </div>
+
+          <div class="panel">
+            <h2 class="panel-title">Aktuelle Verbindung</h2>
+            <p id="mqttLiveSummary" class="panel-desc" style="margin-bottom: 0;">--</p>
+          </div>
+
+          <div class="panel">
+            <h2 class="panel-title">Broker-Einstellungen</h2>
+            <p class="panel-desc">Nach dem Speichern verbindet sich die App sofort neu und legt alle Entitäten per Home Assistant MQTT Discovery an.</p>
+            <form id="mqttForm">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="mqttHost">Broker Host / IP</label>
+                  <input id="mqttHost" type="text" placeholder="z. B. 192.168.42.10" />
+                </div>
+                <div class="form-field">
+                  <label for="mqttPort">Port</label>
+                  <input id="mqttPort" type="number" min="1" max="65535" value="1883" class="mono" />
+                </div>
+                <div class="form-field">
+                  <label for="mqttUser">Benutzername</label>
+                  <input id="mqttUser" type="text" autocomplete="off" />
+                </div>
+                <div class="form-field">
+                  <label for="mqttPass">Passwort</label>
+                  <input id="mqttPass" type="password" autocomplete="new-password" placeholder="Leer lassen zum Beibehalten" />
+                  <span id="mqttPassHint" class="field-hint">Wird sicher gespeichert und nie im Klartext zurückgesendet.</span>
+                </div>
+                <div class="form-field">
+                  <label for="mqttDeviceName">Gerätename in Home Assistant</label>
+                  <input id="mqttDeviceName" type="text" placeholder="HA Extended Alarm Clock" />
+                </div>
+                <div class="form-field">
+                  <label for="mqttPrefix">Topic-Prefix (optional)</label>
+                  <input id="mqttPrefix" type="text" placeholder="Standard automatisch aus Gerätename" />
+                </div>
+                <div class="form-field">
+                  <label for="mqttClientId">Client-ID (optional)</label>
+                  <input id="mqttClientId" type="text" placeholder="Automatisch" />
+                </div>
+                <div class="form-field">
+                  <label class="check-row" style="margin-top: 22px;">
+                    <input id="mqttTls" type="checkbox" />
+                    <span>TLS / SSL verwenden (Port meist 8883)</span>
+                  </label>
+                </div>
+                <div class="form-field full">
+                  <label class="check-row">
+                    <input id="mqttClearPass" type="checkbox" />
+                    <span>Gespeichertes MQTT-Passwort löschen</span>
+                  </label>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">MQTT speichern &amp; verbinden</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 5: OTA UPDATE -->
+        <section id="tab-ota" class="tab-view hidden">
+          <div class="section-header">
+            <h1 class="section-title">OTA-App-Update</h1>
+            <p class="section-sub">GitHub-Releases (Tag v*) oder Direkt-URL konfigurieren und Updates auslösen.</p>
+          </div>
+
+          <div class="panel">
+            <h2 class="panel-title">Update-Quelle</h2>
+            <p class="panel-desc">Installierte Version: <strong id="otaCurrentVersion" class="mono">v-</strong></p>
+            <form id="otaForm">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="otaRepo">GitHub Repository (owner/repo)</label>
+                  <input id="otaRepo" type="text" placeholder="NilsAla/ha-extendedAlarmclock" />
+                </div>
+                <div class="form-field">
+                  <label for="otaToken">GitHub Token (nur für private Repos)</label>
+                  <input id="otaToken" type="password" autocomplete="new-password" placeholder="Leer lassen zum Beibehalten" />
+                  <span id="otaTokenHint" class="field-hint">Read-Only Contents Token. Wird nie zurückgesendet.</span>
+                </div>
+                <div class="form-field full">
+                  <label for="otaDirectUrl">Direkte APK-URL (optional, überschreibt GitHub)</label>
+                  <input id="otaDirectUrl" type="url" placeholder="Leer lassen für GitHub Releases" />
+                </div>
+                <div class="form-field full">
+                  <label class="check-row">
+                    <input id="otaClearToken" type="checkbox" />
+                    <span>Gespeichertes GitHub-Token löschen</span>
+                  </label>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">OTA-Quelle speichern</button>
+              </div>
+            </form>
+
+            <div class="divider"></div>
+
+            <h2 class="panel-title">Update prüfen &amp; installieren</h2>
+            <p id="otaCheckResult" class="panel-desc">Noch keine Prüfung durchgeführt.</p>
+            <label class="check-row" style="margin-bottom: 12px;">
+              <input id="otaForceInstall" type="checkbox" />
+              <span>Installation erzwingen (auch wenn Version identisch ist)</span>
+            </label>
+            <div class="btn-row" style="margin-top: 0;">
+              <button id="btnOtaCheck" type="button" class="btn">Nach Update suchen</button>
+              <button id="btnOtaInstall" type="button" class="btn btn-primary">Herunterladen &amp; installieren</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 6: SECURITY -->
+        <section id="tab-security" class="tab-view hidden">
+          <div class="section-header">
+            <h1 class="section-title">Sicherheit &amp; Sitzung</h1>
+            <p class="section-sub">Lokales Passwort für die Web-Verwaltung ändern.</p>
+          </div>
+
+          <div class="panel">
+            <h2 class="panel-title">Web-Passwort ändern</h2>
+            <p class="panel-desc">Das Passwort wird mit PBKDF2-HMAC-SHA256 und Zufalls-Salt auf dem Echo Show 5 gespeichert.</p>
+            <form id="changePasswordForm">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="secCurrentPass">Aktuelles Passwort</label>
+                  <input id="secCurrentPass" type="password" autocomplete="current-password" required />
+                </div>
+                <div class="form-field">
+                  <label for="secNewPass">Neues Passwort (mind. 4 Zeichen)</label>
+                  <input id="secNewPass" type="password" autocomplete="new-password" required minlength="4" />
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">Passwort ändern</button>
+                <button id="btnSecurityLogout" type="button" class="btn">Abmelden</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const DEFAULT_WDR4 = "https://wdr-wdr4-live.icecastssl.wdr.de/wdr/wdr4/live/mp3/128/stream.mp3";
+      const TAB_TITLES = {
+        overview: "Übersicht",
+        alarms: "Wecker & Ausnahmen",
+        audio: "Audio & Ablauf",
+        mqtt: "MQTT / Home Assistant",
+        ota: "OTA-Update",
+        security: "Sicherheit"
+      };
+
+      // Session token is kept strictly in memory (never localStorage/sessionStorage)
+      let sessionToken = null;
+      let activeTab = "overview";
+      let latestStatus = null;
+      let editedExceptions = [];
+      let exceptionsDirty = false;
+      let formsPopulatedOnce = false;
+      let pollTimer = null;
+
+      const $ = (id) => document.getElementById(id);
+
+      function showAuthError(msg) {
+        const box = $("authError");
+        if (!msg) {
+          box.classList.add("hidden");
+          return;
+        }
+        $("authErrorText").textContent = msg;
+        box.classList.remove("hidden");
+      }
+
+      function showFeedback(msg, isError) {
+        const box = $("globalFeedback");
+        box.classList.remove("hidden", "ok", "error");
+        box.classList.add(isError ? "error" : "ok");
+        $("globalFeedbackText").textContent = msg;
+      }
+
+      function hideFeedback() {
+        $("globalFeedback").classList.add("hidden");
+      }
+
+      async function apiFetch(path, options) {
+        const opts = Object.assign({ method: "GET" }, options || {});
+        const headers = Object.assign({ "Accept": "application/json" }, opts.headers || {});
+        if (opts.body && typeof opts.body !== "string") {
+          headers["Content-Type"] = "application/json";
+          opts.body = JSON.stringify(opts.body);
+        }
+        if (sessionToken) {
+          headers["Authorization"] = "Bearer " + sessionToken;
+        }
+        opts.headers = headers;
+
+        const resp = await fetch(path, opts);
+        let data = {};
+        try {
+          data = await resp.json();
+        } catch (_) {
+          data = { ok: false, error: "Ungültige Serverantwort (HTTP " + resp.status + ")" };
+        }
+        if (resp.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/state") {
+          handleSessionExpired();
+          throw new Error(data.error || "Sitzung abgelaufen – bitte erneut anmelden");
+        }
+        if (!resp.ok || data.ok === false) {
+          throw new Error(data.error || ("Fehler HTTP " + resp.status));
+        }
+        return data;
+      }
+
+      function handleSessionExpired() {
+        sessionToken = null;
+        stopPolling();
+        $("appShell").classList.add("hidden");
+        $("authShell").classList.remove("hidden");
+        checkAuthState();
+      }
+
+      function startPolling() {
+        stopPolling();
+        pollTimer = window.setInterval(function () {
+          if (sessionToken && !document.hidden) {
+            refreshStatus(false);
+          }
+        }, 5000);
+      }
+
+      function stopPolling() {
+        if (pollTimer !== null) {
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      }
+
+      async function checkAuthState() {
+        showAuthError("");
+        try {
+          const state = await apiFetch("/api/auth/state");
+          $("authVersion").textContent = "v" + (state.app_version || "-");
+          if (state.setup_required) {
+            $("authHeading").textContent = "Lokalen Zugriff einrichten";
+            $("authDesc").textContent = "Lege einmalig ein Passwort fest, um diesen Wecker im WLAN vor fremdem Zugriff zu schützen.";
+            $("setupForm").classList.remove("hidden");
+            $("loginForm").classList.add("hidden");
+            $("setupPassword").focus();
+          } else {
+            $("authHeading").textContent = "Anmelden";
+            $("authDesc").textContent = "Gib dein lokales Web-Passwort für den Echo Show 5 Wecker ein.";
+            $("setupForm").classList.add("hidden");
+            $("loginForm").classList.remove("hidden");
+            $("loginPassword").focus();
+          }
+        } catch (err) {
+          $("authHeading").textContent = "Keine Verbindung";
+          $("authDesc").textContent = err.message || "Echo Show 5 nicht erreichbar.";
+        }
+      }
+
+      async function enterApp(token) {
+        sessionToken = token;
+        formsPopulatedOnce = false;
+        exceptionsDirty = false;
+        $("authShell").classList.add("hidden");
+        $("appShell").classList.remove("hidden");
+        hideFeedback();
+        await refreshStatus(true);
+        startPolling();
+      }
+
+      function formatIsoLocal(iso) {
+        if (!iso) return "Keiner";
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return iso;
+        return d.toLocaleString("de-DE", {
+          weekday: "short",
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+      }
+
+      function switchTab(tab) {
+        activeTab = tab;
+        $("topbarSectionTitle").textContent = TAB_TITLES[tab] || tab;
+        document.querySelectorAll(".nav-btn").forEach(function (btn) {
+          btn.classList.toggle("active", btn.dataset.tab === tab);
+        });
+        document.querySelectorAll(".tab-view").forEach(function (sec) {
+          sec.classList.toggle("hidden", sec.id !== "tab-" + tab);
+        });
+      }
+
+      function renderStatus(status, populateForms) {
+        latestStatus = status;
+
+        $("sidebarVersion").textContent = "v" + (status.app_version || "-");
+        $("sidebarDevice").textContent = (status.mqtt && status.mqtt.device_name) || "Echo Show 5";
+        if (status.server_time_iso) {
+          const dt = new Date(status.server_time_iso);
+          if (!Number.isNaN(dt.getTime())) {
+            $("sidebarClock").textContent = dt.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+          }
+        }
+
+        // KPIs
+        if (status.next_alarm_iso) {
+          $("kpiNextAlarm").textContent = formatIsoLocal(status.next_alarm_iso);
+          $("kpiNextAlarmMeta").textContent = "Typ: " + status.next_alarm_type + (status.skip_next ? " · Nächster ausgesetzt" : "");
+        } else {
+          $("kpiNextAlarm").textContent = "Kein Wecker";
+          $("kpiNextAlarmMeta").textContent = status.skip_next ? "Nächster Termin ausgesetzt" : "Wöchentlich & Einmalig inaktiv";
+        }
+
+        const kpiRinging = $("kpiRinging");
+        kpiRinging.classList.remove("text-ok", "text-warn", "text-danger");
+        if (status.ringing) {
+          kpiRinging.textContent = "Klingelt";
+          kpiRinging.classList.add("text-danger");
+          $("kpiRingingMeta").textContent =
+            (status.active_type || "-") + " · Quelle: " + (status.source || "-") +
+            " · " + (status.current_volume || 0) + " %";
+        } else {
+          kpiRinging.textContent = "Bereit";
+          kpiRinging.classList.add("text-ok");
+          $("kpiRingingMeta").textContent = "Kein aktiver Alarm";
+        }
+
+        const mqtt = status.mqtt || {};
+        const kpiMqtt = $("kpiMqtt");
+        kpiMqtt.classList.remove("text-ok", "text-warn", "text-danger");
+        if (!mqtt.configured) {
+          kpiMqtt.textContent = "Nicht eingerichtet";
+          kpiMqtt.classList.add("text-warn");
+          $("kpiMqttMeta").textContent = "Im Reiter MQTT konfigurierbar";
+          $("mqttLiveSummary").textContent = "Status: Noch kein MQTT-Broker konfiguriert.";
+        } else if (mqtt.connected) {
+          kpiMqtt.textContent = "Verbunden";
+          kpiMqtt.classList.add("text-ok");
+          $("kpiMqttMeta").textContent = mqtt.host + ":" + mqtt.port + " · " + mqtt.prefix;
+          $("mqttLiveSummary").textContent =
+            "Verbunden mit " + mqtt.host + ":" + mqtt.port + " (Prefix: " + mqtt.prefix +
+            ", letzter Heartbeat: " + formatIsoLocal(mqtt.last_heartbeat) + ")";
+        } else {
+          kpiMqtt.textContent = "Getrennt";
+          kpiMqtt.classList.add("text-danger");
+          $("kpiMqttMeta").textContent = mqtt.last_error || "Verbindungsversuch läuft…";
+          $("mqttLiveSummary").textContent =
+            "Getrennt von " + mqtt.host + ":" + mqtt.port + " · Fehler: " + (mqtt.last_error || "verbinde…");
+        }
+
+        const kpiSys = $("kpiSystemAlarm");
+        kpiSys.classList.remove("text-ok", "text-warn");
+        if (status.alarm_scheduled_in_system) {
+          kpiSys.textContent = "Synchron";
+          kpiSys.classList.add("text-ok");
+          $("kpiSystemAlarmMeta").textContent = "AlarmManager hält nächsten Termin";
+        } else {
+          kpiSys.textContent = "Prüfen";
+          kpiSys.classList.add("text-warn");
+          $("kpiSystemAlarmMeta").textContent = "Abweichung – Selbstprüfung empfohlen";
+        }
+
+        // Skip toggle button
+        const skipBtn = $("btnToggleSkip");
+        if (status.skip_next) {
+          skipBtn.textContent = "Aussetzen aufheben";
+          skipBtn.dataset.action = "unskip";
+        } else {
+          skipBtn.textContent = "Nächsten aussetzen";
+          skipBtn.dataset.action = "skip_next";
+        }
+
+        // Diagnostics table
+        const last = status.last_alarm || {};
+        $("diagLastResult").textContent = last.result && last.result !== "none"
+          ? (last.result + " · Typ: " + last.trigger_type + " · Quelle: " + last.source + (last.escalated ? " · eskaliert" : ""))
+          : "Noch kein Weckvorgang aufgezeichnet";
+        $("diagLastTs").textContent = formatIsoLocal(last.timestamp);
+
+        const weekly = status.weekly || {};
+        $("diagWeekly").textContent = (weekly.enabled ? "Aktiv" : "Aus") + " · " + (weekly.time || "07:00") + " · Tage " + (weekly.days || "-");
+        $("diagOnce").textContent = status.once || "Keiner";
+        $("diagExceptions").textContent = String(status.exceptions_count || 0) + " Datum/Daten";
+        const opts = status.options || {};
+        $("diagTone").textContent = opts.custom_tone ? ("Eigene Datei: " + opts.custom_tone) : "Eingebauter Standardton";
+        $("diagHeartbeat").textContent = formatIsoLocal(mqtt.last_heartbeat);
+        $("diagWebUrl").textContent = (status.web && status.web.url) || window.location.origin;
+
+        $("otaCurrentVersion").textContent = "v" + (status.app_version || "-");
+
+        // Update password/token hints always
+        $("mqttPassHint").textContent = mqtt.has_password
+          ? "Ein Passwort ist gespeichert. Feld leer lassen, um es beizubehalten."
+          : "Aktuell kein MQTT-Passwort gespeichert.";
+        const ota = status.ota || {};
+        $("otaTokenHint").textContent = ota.has_token
+          ? "Ein GitHub-Token ist gespeichert. Feld leer lassen, um es beizubehalten."
+          : "Aktuell kein GitHub-Token gespeichert (nur für private Repos nötig).";
+
+        if (populateForms || !formsPopulatedOnce) {
+          formsPopulatedOnce = true;
+
+          // Weekly form
+          $("weeklyEnabled").checked = Boolean(weekly.enabled);
+          $("weeklyTime").value = weekly.time || "07:00";
+          const daySet = new Set(String(weekly.days || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean));
+          document.querySelectorAll("#weekdayBar .day-btn").forEach(function (b) {
+            b.classList.toggle("selected", daySet.has(b.dataset.day));
+          });
+
+          // Once form
+          $("onceDateTime").value = status.once ? String(status.once).slice(0, 16) : "";
+
+          // Exceptions
+          if (!exceptionsDirty) {
+            editedExceptions = Array.isArray(status.exceptions) ? status.exceptions.slice() : [];
+            renderExceptionsList();
+          }
+
+          // Audio options
+          $("optStreamUrl").value = opts.stream_url || DEFAULT_WDR4;
+          $("optFadeStart").value = opts.fade_start != null ? opts.fade_start : 15;
+          $("optTargetVol").value = opts.target_volume != null ? opts.target_volume : 70;
+          $("optFadeSec").value = opts.fade_sec != null ? opts.fade_sec : 100;
+          $("optEscalation").value = opts.escalation_min != null ? opts.escalation_min : 10;
+          $("optAutoEnd").value = opts.auto_end_min != null ? opts.auto_end_min : 15;
+          $("optNachwecker").value = opts.nachwecker_min != null ? opts.nachwecker_min : 30;
+          $("optSnooze").value = opts.snooze_min != null ? opts.snooze_min : 9;
+          $("btnResetCustomTone").disabled = !opts.custom_tone;
+
+          // MQTT form
+          $("mqttHost").value = mqtt.host || "";
+          $("mqttPort").value = mqtt.port || 1883;
+          $("mqttUser").value = mqtt.username || "";
+          $("mqttPass").value = "";
+          $("mqttClearPass").checked = false;
+          $("mqttDeviceName").value = mqtt.device_name || "HA Extended Alarm Clock";
+          $("mqttPrefix").value = mqtt.prefix_raw || "";
+          $("mqttClientId").value = mqtt.client_id || "";
+          $("mqttTls").checked = Boolean(mqtt.tls);
+
+          // OTA form
+          $("otaRepo").value = ota.github_repo || "";
+          $("otaToken").value = "";
+          $("otaClearToken").checked = false;
+          $("otaDirectUrl").value = ota.direct_url || "";
+        }
+      }
+
+      function renderExceptionsList() {
+        const ul = $("exceptionsList");
+        while (ul.firstChild) ul.removeChild(ul.firstChild);
+        const sorted = editedExceptions.slice().sort();
+        $("exceptionsEmpty").classList.toggle("hidden", sorted.length > 0);
+        sorted.forEach(function (dateStr) {
+          const li = document.createElement("li");
+          li.className = "exc-item";
+          const span = document.createElement("span");
+          span.className = "mono";
+          span.textContent = dateStr;
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn";
+          delBtn.style.minHeight = "34px";
+          delBtn.style.padding = "4px 12px";
+          delBtn.textContent = "Entfernen";
+          delBtn.addEventListener("click", function () {
+            editedExceptions = editedExceptions.filter(function (d) { return d !== dateStr; });
+            exceptionsDirty = true;
+            renderExceptionsList();
+          });
+          li.appendChild(span);
+          li.appendChild(delBtn);
+          ul.appendChild(li);
+        });
+      }
+
+      async function refreshStatus(populateForms) {
+        try {
+          const status = await apiFetch("/api/status");
+          renderStatus(status, populateForms);
+        } catch (err) {
+          showFeedback(err.message || "Status konnte nicht geladen werden", true);
+        }
+      }
+
+      // --- Event Listeners ---
+      $("setupForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        showAuthError("");
+        const p1 = $("setupPassword").value;
+        const p2 = $("setupPasswordConfirm").value;
+        if (p1.length < 4) {
+          showAuthError("Das Passwort muss mindestens 4 Zeichen lang sein.");
+          return;
+        }
+        if (p1 !== p2) {
+          showAuthError("Die beiden Passwörter stimmen nicht überein.");
+          return;
+        }
+        $("btnSetupSubmit").disabled = true;
+        try {
+          const res = await apiFetch("/api/auth/setup", {
+            method: "POST",
+            body: { password: p1 }
+          });
+          $("setupPassword").value = "";
+          $("setupPasswordConfirm").value = "";
+          await enterApp(res.token);
+        } catch (err) {
+          showAuthError(err.message);
+        } finally {
+          $("btnSetupSubmit").disabled = false;
+        }
+      });
+
+      $("loginForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        showAuthError("");
+        const pw = $("loginPassword").value;
+        if (!pw) {
+          showAuthError("Bitte Passwort eingeben.");
+          return;
+        }
+        $("btnLoginSubmit").disabled = true;
+        try {
+          const res = await apiFetch("/api/auth/login", {
+            method: "POST",
+            body: { password: pw }
+          });
+          $("loginPassword").value = "";
+          await enterApp(res.token);
+        } catch (err) {
+          showAuthError(err.message);
+        } finally {
+          $("btnLoginSubmit").disabled = false;
+        }
+      });
+
+      async function doLogout() {
+        try {
+          await apiFetch("/api/auth/logout", { method: "POST" });
+        } catch (_) {}
+        handleSessionExpired();
+      }
+
+      $("btnSidebarLogout").addEventListener("click", doLogout);
+      $("btnSecurityLogout").addEventListener("click", doLogout);
+      $("btnDismissFeedback").addEventListener("click", hideFeedback);
+      $("btnRefresh").addEventListener("click", function () { refreshStatus(true); });
+
+      document.querySelectorAll(".nav-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          switchTab(btn.dataset.tab);
+        });
+      });
+
+      document.querySelectorAll("#weekdayBar .day-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          btn.classList.toggle("selected");
+        });
+      });
+
+      document.querySelectorAll("[data-action]").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          const action = btn.dataset.action;
+          btn.disabled = true;
+          try {
+            const res = await apiFetch("/api/action", {
+              method: "POST",
+              body: { action: action }
+            });
+            if (res.status) renderStatus(res.status, false);
+            showFeedback("Aktion '" + action + "' erfolgreich ausgeführt.", false);
+          } catch (err) {
+            showFeedback(err.message, true);
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+
+      $("weeklyForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const days = [];
+        document.querySelectorAll("#weekdayBar .day-btn.selected").forEach(function (b) {
+          days.push(Number(b.dataset.day));
+        });
+        try {
+          const status = await apiFetch("/api/weekly", {
+            method: "POST",
+            body: {
+              enabled: $("weeklyEnabled").checked,
+              time: $("weeklyTime").value,
+              days: days
+            }
+          });
+          renderStatus(status, true);
+          showFeedback("Wöchentlicher Wecker gespeichert.", false);
+        } catch (err) {
+          showFeedback(err.message, true);
+        }
+      });
+
+      $("onceForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        try {
+          const status = await apiFetch("/api/once", {
+            method: "POST",
+            body: { datetime: $("onceDateTime").value }
+          });
+          renderStatus(status, true);
+          showFeedback("Einmalwecker gespeichert.", false);
+        } catch (err) {
+          showFeedback(err.message, true);
+        }
+      });
+
+      $("btnClearOnce").addEventListener("click", async function () {
+        try {
+          const status = await apiFetch("/api/once", {
+            method: "POST",
+            body: { datetime: "" }
+          });
+          renderStatus(status, true);
+          showFeedback("Einmalwecker gelöscht.", false);
+        } catch (err) {
+          showFeedback(err.message, true);
+        }
+      });
+
+      $("btnAddException").addEventListener("click", function () {
+        const val = $("newExceptionDate").value;
+        if (!val) return;
+        if (!editedExceptions.includes(val)) {
+          editedExceptions.push(val);
+          exceptionsDirty = true;
+          renderExceptionsList();
+        }
+        $("newExceptionDate").value = "";
+      });
+
+      $("btnSaveExceptions").addEventListener("click", async function () {
+        try {
+          const status = await apiFetch("/api/exceptions", {
+            method: "POST",
+            body: { dates: editedExceptions }
+          });
+          exceptionsDirty = false;
+          renderStatus(status, true);
+          showFeedback("Ausnahmetage gespeichert.", false);
+        } catch (err) {
+          showFeedback(err.message, true);
+        }
+      });
+
+      $("btnResetWdr4").addEventListener("click", function () {
+        $("optStreamUrl").value = DEFAULT_WDR4;
+      });
+
+      $("btnResetCustomTone").addEventListener("click", async function () {
+        try {
+          const status = await apiFetch("/api/options", {
+            method: "POST",
+            body: { clear_custom_tone: true }
+          });
+          renderStatus(status, true);
+          showFeedback("Eigener Weckton wurde auf Standard zurückgesetzt.", false);
+        } catch (err) {
+          showFeedback(err.message, true);
+        }
+      });
+
+      $("optionsForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        try {
+          const status = await apiFetch("/api/options", {
+            method: "POST",
+            body: {
+              stream_url: $("optStreamUrl").value.trim(),
+              fade_start: Number($("optFadeStart").value),
+              target_volume: Number($("optTargetVol").value),
+              fade_sec: Number($("optFadeSec").value),
+              escalation_min: Number($("optEscalation").value),
+              auto_end_min: Number($("optAutoEnd").value),
+              nachwecker_min: Number($("optNachwecker").value),
+              snooze_min: Number($("optSnooze").value)
+            }
+          });
+          renderStatus(status, true);
+          showFeedback("Audio- & Ablauf-Optionen gespeichert.", false);
+        } catch (err) {
+          showFeedback(err.message, true);
+        }
+      });
+
+      $("mqttForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const body = {
+          host: $("mqttHost").value.trim(),
+          port: Number($("mqttPort").value) || 1883,
+          username: $("mqttUser").value.trim(),
+          device_name: $("mqttDeviceName").value.trim(),
+          prefix: $("mqttPrefix").value.trim(),
+          client_id: $("mqttClientId").value.trim(),
+          tls: $("mqttTls").checked,
+          clear_password: $("mqttClearPass").checked
+        };
+        const passVal = $("mqttPass").value;
+        if (passVal.length > 0) {
+          body.password = passVal;
+        }
+        try {
+          const status = await apiFetch("/api/mqtt", {
+            method: "POST",
+            body: body
+          });
+          renderStatus(status, true);
+          showFeedback("MQTT gespeichert – Verbindung wird neu aufgebaut…", false);
+          window.setTimeout(function () { refreshStatus(false); }, 2500);
+        } catch (err) {
+          showFeedback(err.message, true);
+        }
+      });
+
+      $("otaForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const body = {
+          github_repo: $("otaRepo").value.trim(),
+          direct_url: $("otaDirectUrl").value.trim(),
+          clear_token: $("otaClearToken").checked
+        };
+        const tokenVal = $("otaToken").value.trim();
+        if (tokenVal.length > 0) {
+          body.github_token = tokenVal;
+        }
+        try {
+          const status = await apiFetch("/api/ota", {
+            method: "POST",
+            body: body
+          });
+          renderStatus(status, true);
+          showFeedback("OTA-Konfiguration gespeichert.", false);
+        } catch (err) {
+          showFeedback(err.message, true);
+        }
+      });
+
+      $("btnOtaCheck").addEventListener("click", async function () {
+        $("btnOtaCheck").disabled = true;
+        $("otaCheckResult").textContent = "Suche nach neuem Release…";
+        try {
+          const res = await apiFetch("/api/ota/check", { method: "POST" });
+          if (res.is_direct_url) {
+            $("otaCheckResult").textContent = "Direkt-APK bereit: " + res.asset_name;
+          } else if (res.is_newer) {
+            $("otaCheckResult").textContent = "Neues Update verfügbar: v" + res.remote_version + " (" + res.asset_name + ")";
+          } else {
+            $("otaCheckResult").textContent = "Bereits aktuell (installiert: v" + res.current_version + ", neuestes Release: v" + res.remote_version + ")";
+          }
+        } catch (err) {
+          $("otaCheckResult").textContent = "Prüfung fehlgeschlagen: " + err.message;
+          showFeedback(err.message, true);
+        } finally {
+          $("btnOtaCheck").disabled = false;
+        }
+      });
+
+      $("btnOtaInstall").addEventListener("click", async function () {
+        $("btnOtaInstall").disabled = true;
+        try {
+          const res = await apiFetch("/api/ota/install", {
+            method: "POST",
+            body: { force: $("otaForceInstall").checked }
+          });
+          $("otaCheckResult").textContent = res.message || "Update gestartet – bitte auf dem Echo Show 5 bestätigen.";
+          showFeedback("OTA-Update gestartet – auf dem Echo Show 5 bestätigen.", false);
+        } catch (err) {
+          showFeedback(err.message, true);
+        } finally {
+          $("btnOtaInstall").disabled = false;
+        }
+      });
+
+      $("changePasswordForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        try {
+          const res = await apiFetch("/api/auth/change-password", {
+            method: "POST",
+            body: {
+              current_password: $("secCurrentPass").value,
+              new_password: $("secNewPass").value
+            }
+          });
+          sessionToken = res.token;
+          $("secCurrentPass").value = "";
+          $("secNewPass").value = "";
+          showFeedback("Web-Passwort wurde geändert.", false);
+        } catch (err) {
+          showFeedback(err.message, true);
+        }
+      });
+
+      checkAuthState();
+    })();
+  </script>
+</body>
+</html>

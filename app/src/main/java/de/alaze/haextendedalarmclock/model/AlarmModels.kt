@@ -88,6 +88,9 @@ data class MqttConfig(
     val isConfigured: Boolean
         get() = host.isNotBlank() && port in 1..65535
 
+    val hasPassword: Boolean
+        get() = password.isNotBlank()
+
     fun effectiveSlug(): String = ValidationUtils.slugify(deviceName)
 
     fun effectiveTopicPrefix(): String =
@@ -110,6 +113,20 @@ data class OtaConfig(
 
     companion object {
         const val DEFAULT_GITHUB_REPO = "NilsAla/ha-extendedAlarmclock"
+    }
+}
+
+data class WebServerConfig(
+    val enabled: Boolean = true,
+    val port: Int = DEFAULT_PORT,
+    val passwordHash: String = "",
+    val passwordSalt: String = ""
+) {
+    val hasPassword: Boolean
+        get() = passwordHash.isNotBlank() && passwordSalt.isNotBlank()
+
+    companion object {
+        const val DEFAULT_PORT = 8080
     }
 }
 
@@ -153,7 +170,8 @@ data class AlarmSnapshot(
     val runtime: RuntimeState = RuntimeState(),
     val lastRun: LastAlarmRun = LastAlarmRun(),
     val mqtt: MqttConfig = MqttConfig(),
-    val ota: OtaConfig = OtaConfig()
+    val ota: OtaConfig = OtaConfig(),
+    val web: WebServerConfig = WebServerConfig()
 )
 
 data class ScheduledAlarm(
