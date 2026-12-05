@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <application
@@ -105,7 +106,20 @@
                 <action android:name="de.alaze.haextendedalarmclock.CMD.AWAKE" />
                 <action android:name="de.alaze.haextendedalarmclock.CMD.TEST" />
                 <action android:name="de.alaze.haextendedalarmclock.CMD.STATUS" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.SET_OTA" />
+                <action android:name="de.alaze.haextendedalarmclock.CMD.OTA_UPDATE" />
             </intent-filter>
         </receiver>
+
+        <!-- FileProvider for secure OTA APK installation -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="de.alaze.haextendedalarmclock.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

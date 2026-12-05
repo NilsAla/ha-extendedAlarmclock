@@ -20,7 +20,7 @@ class HaDiscoveryBuilderTest {
             deviceName = "Nachttisch-Wecker"
         )
         val messages = HaDiscoveryBuilder.buildAll(cfg)
-        assertEquals(22, messages.size)
+        assertEquals(23, messages.size)
 
         val uniqueIds = mutableSetOf<String>()
         for (msg in messages) {

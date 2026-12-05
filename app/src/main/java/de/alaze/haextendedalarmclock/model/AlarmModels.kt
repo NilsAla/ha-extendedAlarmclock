@@ -97,6 +97,22 @@ data class MqttConfig(
         clientId.trim().ifBlank { "ha_ext_alarm_${effectiveSlug()}" }
 }
 
+data class OtaConfig(
+    val githubRepo: String = DEFAULT_GITHUB_REPO,
+    val githubToken: String = "",
+    val directApkUrl: String = ""
+) {
+    val isConfigured: Boolean
+        get() = directApkUrl.isNotBlank() || githubRepo.isNotBlank()
+
+    val hasToken: Boolean
+        get() = githubToken.isNotBlank()
+
+    companion object {
+        const val DEFAULT_GITHUB_REPO = "NilsAla/ha-extendedAlarmclock"
+    }
+}
+
 data class LastAlarmRun(
     val result: String = "none",
     val timestampIso: String? = null,
@@ -136,7 +152,8 @@ data class AlarmSnapshot(
     val options: AlarmOptions = AlarmOptions(),
     val runtime: RuntimeState = RuntimeState(),
     val lastRun: LastAlarmRun = LastAlarmRun(),
-    val mqtt: MqttConfig = MqttConfig()
+    val mqtt: MqttConfig = MqttConfig(),
+    val ota: OtaConfig = OtaConfig()
 )
 
 data class ScheduledAlarm(
@@ -194,6 +211,9 @@ object ValidationUtils {
         return trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true)
     }
+
+    fun isValidGithubRepo(repo: String): Boolean =
+        Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(repo.trim())
 
     fun slugify(input: String): String {
         val lower = input.lowercase(Locale.ROOT)

@@ -189,6 +189,12 @@ object HaDiscoveryBuilder {
             put("payload_press", "PRESS")
             put("icon", "mdi:wifi-alert")
         }
+        addEntity("button", "ota_update", "Update installieren") {
+            put("command_topic", "$prefix/cmd/action/ota_update")
+            put("payload_press", "PRESS")
+            put("entity_category", "config")
+            put("icon", "mdi:cellphone-arrow-down")
+        }
 
         // --- event ---
         addEntity("event", "alarm_event", "Weckereignisse") {

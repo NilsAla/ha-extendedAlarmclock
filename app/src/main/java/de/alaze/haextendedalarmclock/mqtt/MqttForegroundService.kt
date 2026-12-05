@@ -325,6 +325,7 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
                     "$prefix/cmd/action/awake" -> app.alarmController.markAwake()
                     "$prefix/cmd/action/test" -> app.alarmController.triggerTest(forceStreamFail = false, delaySeconds = 10)
                     "$prefix/cmd/action/test_stream_fail" -> app.alarmController.triggerTest(forceStreamFail = true, delaySeconds = 10)
+                    "$prefix/cmd/action/ota_update" -> app.alarmController.triggerOtaUpdateInBackground()
                     else -> AlarmLog.d("Unbekanntes MQTT-Topic ignoriert: $topic")
                 }
             }.onFailure {

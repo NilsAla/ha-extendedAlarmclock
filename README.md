@@ -108,13 +108,35 @@ adb -s 192.168.42.54:5555 shell dumpsys deviceidle whitelist +de.alaze.haextende
 # 4. Über anderen Apps einblenden erlauben (damit Vollbild-Wecker über View Assist aufgeht)
 adb -s 192.168.42.54:5555 shell appops set de.alaze.haextendedalarmclock SYSTEM_ALERT_WINDOW allow
 
-# 5. Hintergrundbetrieb explizit erlauben
+# 5. Hintergrundbetrieb & OTA-Installation explizit erlauben
 adb -s 192.168.42.54:5555 shell appops set de.alaze.haextendedalarmclock RUN_IN_BACKGROUND allow
 adb -s 192.168.42.54:5555 shell appops set de.alaze.haextendedalarmclock RUN_ANY_IN_BACKGROUND allow
+adb -s 192.168.42.54:5555 shell appops set de.alaze.haextendedalarmclock REQUEST_INSTALL_PACKAGES allow
 
-# 6. Optional: Info-Activity einmalig öffnen (startet App & zeigt Status + Weckton-Auswahl)
+# 6. Optional: Info-Activity einmalig öffnen (Status, Weckton-Auswahl & OTA-Updates)
 adb -s 192.168.42.54:5555 shell am start -n de.alaze.haextendedalarmclock/.ui.InfoActivity
 ```
+
+### OTA-Updates (ohne PC / ohne ADB-Kabel)
+Die App kann Updates direkt über **GitHub Releases** (Tag `v*`) oder eine **Direkt-URL** (z. B. `http://<HA-IP>:8123/local/ha-extended-alarm-clock.apk`) herunterladen und den Android-Installer mit einem Tipp öffnen:
+- **Über GitHub Releases (privates Repo):** Einmalig ein Read-only Fine-grained Token (nur *Contents: Read*) setzen:
+  ```bash
+  adb -s 192.168.42.54:5555 shell am broadcast \
+    -n de.alaze.haextendedalarmclock/.adb.AdbCommandReceiver \
+    -a de.alaze.haextendedalarmclock.CMD \
+    --es cmd SET_OTA \
+    --es repo "NilsAla/ha-extendedAlarmclock" \
+    --es token "github_pat_DEIN_TOKEN"
+  ```
+- **Oder über Home Assistant `/config/www/` (ganz ohne GitHub-Token):**
+  ```bash
+  adb -s 192.168.42.54:5555 shell am broadcast \
+    -n de.alaze.haextendedalarmclock/.adb.AdbCommandReceiver \
+    -a de.alaze.haextendedalarmclock.CMD \
+    --es cmd SET_OTA \
+    --es url "http://192.168.42.10:8123/local/ha-extended-alarm-clock.apk"
+  ```
+- **Auslösen:** Entweder in der **Info-Activity** (*Nach Update suchen* → *Herunterladen & installieren*), über den Home-Assistant-Button **„Update installieren“** oder per ADB (`--es cmd OTA_UPDATE`). *(Voraussetzung für Updates ohne Datenverlust: die einmalige Keystore-Einrichtung in den GitHub Secrets.)*
 
 Logcat live mitlesen (Tag `HAExtAlarm`):
 ```bash

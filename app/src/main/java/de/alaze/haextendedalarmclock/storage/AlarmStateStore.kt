@@ -10,6 +10,7 @@ import de.alaze.haextendedalarmclock.model.AlarmType
 import de.alaze.haextendedalarmclock.model.AudioSource
 import de.alaze.haextendedalarmclock.model.LastAlarmRun
 import de.alaze.haextendedalarmclock.model.MqttConfig
+import de.alaze.haextendedalarmclock.model.OtaConfig
 import de.alaze.haextendedalarmclock.model.RingingState
 import de.alaze.haextendedalarmclock.model.RuntimeState
 import de.alaze.haextendedalarmclock.model.WeeklyConfig
@@ -220,6 +221,13 @@ class AlarmStateStore(context: Context) {
             useTls = prefs.getBoolean(KEY_MQTT_TLS, false)
         )
 
+        val ota = OtaConfig(
+            githubRepo = prefs.getString(KEY_OTA_REPO, OtaConfig.DEFAULT_GITHUB_REPO)
+                ?: OtaConfig.DEFAULT_GITHUB_REPO,
+            githubToken = prefs.getString(KEY_OTA_TOKEN, "") ?: "",
+            directApkUrl = prefs.getString(KEY_OTA_DIRECT_URL, "") ?: ""
+        )
+
         return AlarmSnapshot(
             weekly = weekly,
             onceDateTimeIso = prefs.getString(KEY_ONCE_ISO, null)?.takeIf { it.isNotBlank() },
@@ -227,7 +235,8 @@ class AlarmStateStore(context: Context) {
             options = options,
             runtime = runtime,
             lastRun = lastRun,
-            mqtt = mqtt
+            mqtt = mqtt,
+            ota = ota
         )
     }
 
@@ -275,6 +284,10 @@ class AlarmStateStore(context: Context) {
             putString(KEY_MQTT_DEVICE_NAME, s.mqtt.deviceName)
             putString(KEY_MQTT_PREFIX, s.mqtt.topicPrefix)
             putBoolean(KEY_MQTT_TLS, s.mqtt.useTls)
+
+            putString(KEY_OTA_REPO, s.ota.githubRepo)
+            putString(KEY_OTA_TOKEN, s.ota.githubToken)
+            putString(KEY_OTA_DIRECT_URL, s.ota.directApkUrl)
         }.commit()
     }
 
@@ -328,5 +341,9 @@ class AlarmStateStore(context: Context) {
         private const val KEY_MQTT_DEVICE_NAME = "mqtt_device_name"
         private const val KEY_MQTT_PREFIX = "mqtt_prefix"
         private const val KEY_MQTT_TLS = "mqtt_tls"
+
+        private const val KEY_OTA_REPO = "ota_github_repo"
+        private const val KEY_OTA_TOKEN = "ota_github_token"
+        private const val KEY_OTA_DIRECT_URL = "ota_direct_url"
     }
 }

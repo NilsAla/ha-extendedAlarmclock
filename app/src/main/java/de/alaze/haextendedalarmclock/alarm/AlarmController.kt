@@ -9,9 +9,11 @@ import de.alaze.haextendedalarmclock.model.AlarmType
 import de.alaze.haextendedalarmclock.model.AudioSource
 import de.alaze.haextendedalarmclock.model.LastAlarmRun
 import de.alaze.haextendedalarmclock.model.MqttConfig
+import de.alaze.haextendedalarmclock.model.OtaConfig
 import de.alaze.haextendedalarmclock.model.ScheduledAlarm
 import de.alaze.haextendedalarmclock.model.ValidationUtils
 import de.alaze.haextendedalarmclock.mqtt.MqttForegroundService
+import de.alaze.haextendedalarmclock.ota.OtaUpdateManager
 import de.alaze.haextendedalarmclock.scheduler.AlarmScheduler
 import de.alaze.haextendedalarmclock.scheduler.SystemAlarmManager
 import de.alaze.haextendedalarmclock.storage.AlarmStateStore
@@ -32,6 +34,7 @@ class AlarmController(
     val systemAlarmManager: SystemAlarmManager
 ) {
     private val appContext = context.applicationContext
+    val otaUpdateManager = OtaUpdateManager(appContext)
 
     @Synchronized
     fun recalculateAndSchedule(reason: String): ScheduledAlarm? {
@@ -288,6 +291,60 @@ class AlarmController(
         AlarmLog.i("MQTT-Konfiguration aktualisiert (host=${updated.mqtt.host}, port=${updated.mqtt.port}, tls=${updated.mqtt.useTls})")
         MqttForegroundService.startOrReconnect(appContext)
         return Result.success(updated.mqtt)
+    }
+
+    fun setOtaConfig(
+        githubRepo: String?,
+        githubToken: String?,
+        directApkUrl: String?
+    ): Result<OtaConfig> {
+        if (githubRepo != null && githubRepo.isNotBlank() && !ValidationUtils.isValidGithubRepo(githubRepo)) {
+            return Result.failure(IllegalArgumentException("Ungültiges GitHub-Repo '$githubRepo' (erwartet owner/repo)"))
+        }
+        if (directApkUrl != null && directApkUrl.isNotBlank() && !ValidationUtils.isValidStreamUrl(directApkUrl)) {
+            return Result.failure(IllegalArgumentException("Direkt-URL muss mit http:// oder https:// beginnen"))
+        }
+        val updated = store.update { snap ->
+            snap.copy(
+                ota = snap.ota.copy(
+                    githubRepo = githubRepo?.trim() ?: snap.ota.githubRepo,
+                    githubToken = githubToken?.trim() ?: snap.ota.githubToken,
+                    directApkUrl = directApkUrl?.trim() ?: snap.ota.directApkUrl
+                )
+            )
+        }
+        AlarmLog.i("OTA-Konfiguration aktualisiert (repo=${updated.ota.githubRepo}, hasToken=${updated.ota.hasToken}, hasDirectUrl=${updated.ota.directApkUrl.isNotBlank()})")
+        return Result.success(updated.ota)
+    }
+
+    fun triggerOtaUpdateInBackground(
+        directUrlOverride: String? = null,
+        forceInstall: Boolean = false
+    ) {
+        val baseCfg = store.getSnapshot().ota
+        val effectiveCfg = if (!directUrlOverride.isNullOrBlank()) {
+            baseCfg.copy(directApkUrl = directUrlOverride.trim())
+        } else baseCfg
+
+        Thread({
+            AlarmLog.i("Starte Hintergrund-OTA-Prüfung (force=$forceInstall)")
+            otaUpdateManager.checkForUpdate(effectiveCfg).fold(
+                onSuccess = { release ->
+                    if (!release.isNewer && !forceInstall && !release.isDirectUrl) {
+                        AlarmLog.i("OTA: Bereits aktuell (${BuildConfig.VERSION_NAME}, Remote: ${release.versionName})")
+                        return@fold
+                    }
+                    otaUpdateManager.downloadApk(effectiveCfg, release).fold(
+                        onSuccess = { file ->
+                            otaUpdateManager.launchInstaller(file)
+                                .onFailure { AlarmLog.e("OTA-Installer konnte nicht gestartet werden", it) }
+                        },
+                        onFailure = { AlarmLog.e("OTA-Download fehlgeschlagen", it) }
+                    )
+                },
+                onFailure = { AlarmLog.w("OTA-Prüfung fehlgeschlagen: ${it.message}") }
+            )
+        }, "HAExtAlarm-OTA").start()
     }
 
     // --- Ringing lifecycle actions ---
@@ -596,6 +653,12 @@ class AlarmController(
                 put("last_heartbeat", lastHeartbeatIso ?: JSONObject.NULL)
                 put("last_error", mqttLastError ?: JSONObject.NULL)
                 // SECURITY: password is NEVER serialized here
+            })
+            put("ota", JSONObject().apply {
+                put("github_repo", snap.ota.githubRepo)
+                put("has_token", snap.ota.hasToken)
+                put("direct_url", snap.ota.directApkUrl.ifBlank { JSONObject.NULL })
+                // SECURITY: githubToken is NEVER serialized here
             })
         }
     }

@@ -12,6 +12,7 @@ import de.alaze.haextendedalarmclock.audio.LocalTonePlayer
 import de.alaze.haextendedalarmclock.model.AlarmSnapshot
 import de.alaze.haextendedalarmclock.model.RingingState
 import de.alaze.haextendedalarmclock.mqtt.MqttForegroundService
+import de.alaze.haextendedalarmclock.ota.OtaReleaseInfo
 import de.alaze.haextendedalarmclock.scheduler.AlarmScheduler
 import de.alaze.haextendedalarmclock.storage.AlarmStateStore
 import java.time.ZonedDateTime
@@ -34,9 +35,15 @@ class InfoActivity : AppCompatActivity(), AlarmStateStore.Listener {
     private lateinit var btnPickTone: Button
     private lateinit var btnPreviewTone: Button
     private lateinit var btnResetTone: Button
+    private lateinit var tvOtaSource: TextView
+    private lateinit var tvOtaStatus: TextView
+    private lateinit var btnOtaCheck: Button
+    private lateinit var btnOtaInstall: Button
 
     private lateinit var previewPlayer: LocalTonePlayer
     private var isPreviewing = false
+    private var otaBusy = false
+    private var lastFoundRelease: OtaReleaseInfo? = null
 
     private val displayFormatter = DateTimeFormatter.ofPattern("EEE, dd.MM.yyyy HH:mm", Locale.GERMANY)
 
@@ -76,6 +83,10 @@ class InfoActivity : AppCompatActivity(), AlarmStateStore.Listener {
         btnPickTone = findViewById(R.id.btnPickTone)
         btnPreviewTone = findViewById(R.id.btnPreviewTone)
         btnResetTone = findViewById(R.id.btnResetTone)
+        tvOtaSource = findViewById(R.id.tvOtaSource)
+        tvOtaStatus = findViewById(R.id.tvOtaStatus)
+        btnOtaCheck = findViewById(R.id.btnOtaCheck)
+        btnOtaInstall = findViewById(R.id.btnOtaInstall)
 
         tvVersion.text = "v${BuildConfig.VERSION_NAME}"
 
@@ -112,7 +123,103 @@ class InfoActivity : AppCompatActivity(), AlarmStateStore.Listener {
             renderState(app.stateStore.getSnapshot(), app.stateStore.getRingingState())
         }
 
+        btnOtaCheck.setOnClickListener {
+            runOtaCheck(autoInstall = false)
+        }
+
+        btnOtaInstall.setOnClickListener {
+            val cached = lastFoundRelease
+            if (cached != null) {
+                runOtaDownloadAndInstall(cached)
+            } else {
+                runOtaCheck(autoInstall = true)
+            }
+        }
+
         app.stateStore.addListener(this)
+    }
+
+    private fun setOtaButtonsEnabled(enabled: Boolean) {
+        otaBusy = !enabled
+        btnOtaCheck.isEnabled = enabled
+        btnOtaInstall.isEnabled = enabled
+    }
+
+    private fun runOtaCheck(autoInstall: Boolean) {
+        if (otaBusy) return
+        val cfg = app.stateStore.getSnapshot().ota
+        setOtaButtonsEnabled(false)
+        tvOtaStatus.text = "Suche nach Update…"
+
+        Thread({
+            val res = app.alarmController.otaUpdateManager.checkForUpdate(cfg)
+            runOnUiThread {
+                res.fold(
+                    onSuccess = { release ->
+                        lastFoundRelease = release
+                        when {
+                            release.isDirectUrl -> {
+                                tvOtaStatus.text = "Direkt-APK bereit: ${release.assetName}"
+                                if (autoInstall) {
+                                    setOtaButtonsEnabled(true)
+                                    runOtaDownloadAndInstall(release)
+                                } else {
+                                    setOtaButtonsEnabled(true)
+                                }
+                            }
+                            release.isNewer -> {
+                                tvOtaStatus.text = "Neues Update gefunden: v${release.versionName} (${release.assetName})"
+                                if (autoInstall) {
+                                    setOtaButtonsEnabled(true)
+                                    runOtaDownloadAndInstall(release)
+                                } else {
+                                    setOtaButtonsEnabled(true)
+                                }
+                            }
+                            else -> {
+                                tvOtaStatus.text =
+                                    "Bereits aktuell (installiert: v${BuildConfig.VERSION_NAME}, neuestes Release: v${release.versionName})"
+                                setOtaButtonsEnabled(true)
+                            }
+                        }
+                    },
+                    onFailure = { err ->
+                        tvOtaStatus.text = "Update-Prüfung fehlgeschlagen: ${err.message}"
+                        setOtaButtonsEnabled(true)
+                    }
+                )
+            }
+        }, "HAExtAlarm-OTA-UI").start()
+    }
+
+    private fun runOtaDownloadAndInstall(release: OtaReleaseInfo) {
+        if (otaBusy) return
+        val cfg = app.stateStore.getSnapshot().ota
+        setOtaButtonsEnabled(false)
+        tvOtaStatus.text = "Lade ${release.assetName} herunter (0 %)…"
+
+        Thread({
+            val dl = app.alarmController.otaUpdateManager.downloadApk(cfg, release) { pct ->
+                runOnUiThread {
+                    tvOtaStatus.text = "Lade ${release.assetName} herunter ($pct %)…"
+                }
+            }
+            runOnUiThread {
+                dl.fold(
+                    onSuccess = { apkFile ->
+                        tvOtaStatus.text = "Download fertig – starte Android-Installer…"
+                        app.alarmController.otaUpdateManager.launchInstaller(apkFile).onFailure { err ->
+                            tvOtaStatus.text = "Installer-Fehler: ${err.message}"
+                        }
+                        setOtaButtonsEnabled(true)
+                    },
+                    onFailure = { err ->
+                        tvOtaStatus.text = "Download fehlgeschlagen: ${err.message}"
+                        setOtaButtonsEnabled(true)
+                    }
+                )
+            }
+        }, "HAExtAlarm-OTA-DL").start()
     }
 
     override fun onResume() {
@@ -199,5 +306,12 @@ class InfoActivity : AppCompatActivity(), AlarmStateStore.Listener {
             "Aktiv: Eingebauter Standardton (Fallback-Kette aktiv)"
         }
         btnResetTone.isEnabled = toneLabel != null
+
+        val ota = snapshot.ota
+        tvOtaSource.text = when {
+            ota.directApkUrl.isNotBlank() -> "Quelle: Direkt-URL (${ota.directApkUrl})"
+            ota.hasToken -> "Quelle: GitHub ${ota.githubRepo} (Token aktiv)"
+            else -> "Quelle: GitHub ${ota.githubRepo} (öffentlich)"
+        }
     }
 }

@@ -7,4 +7,6 @@
     <string name="btn_preview_tone">Probehören</string>
     <string name="btn_preview_stop">Vorschau stoppen</string>
     <string name="btn_reset_tone">Standardton</string>
+    <string name="btn_ota_check">Nach Update suchen</string>
+    <string name="btn_ota_install">Herunterladen &amp; installieren</string>
 </resources>

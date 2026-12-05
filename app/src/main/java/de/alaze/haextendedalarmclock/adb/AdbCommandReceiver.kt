@@ -226,6 +226,40 @@ class AdbCommandReceiver : BroadcastReceiver() {
                     })
                 }
 
+                "SET_OTA" -> {
+                    controller.setOtaConfig(
+                        githubRepo = intent.getStringExtra("repo"),
+                        githubToken = intent.getStringExtra("token"),
+                        directApkUrl = intent.getStringExtra("url")
+                    ).fold(
+                        onSuccess = { cfg ->
+                            respondOk(JSONObject().apply {
+                                put("ok", true)
+                                put("cmd", "SET_OTA")
+                                put("github_repo", cfg.githubRepo)
+                                put("has_token", cfg.hasToken)
+                                put("direct_url", cfg.directApkUrl.ifBlank { JSONObject.NULL })
+                            })
+                        },
+                        onFailure = { respondError(it.message ?: "SET_OTA fehlgeschlagen") }
+                    )
+                }
+
+                "OTA_UPDATE" -> {
+                    val overrideUrl = intent.getStringExtra("url")
+                    val force = intent.getBooleanExtraFlex("force") == true
+                    controller.triggerOtaUpdateInBackground(
+                        directUrlOverride = overrideUrl,
+                        forceInstall = force
+                    )
+                    respondOk(JSONObject().apply {
+                        put("ok", true)
+                        put("cmd", "OTA_UPDATE")
+                        put("started", true)
+                        put("force", force)
+                    })
+                }
+
                 else -> respondError("Unbekannter Befehl: '$cmd'")
             }
         } catch (t: Throwable) {
