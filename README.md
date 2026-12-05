@@ -1,177 +1,106 @@
 # HA Extended Alarm Clock
 
-Ein vollständig lokaler, ausfallsicherer Android-Radiowecker (`de.alaze.haextendedalarmclock`) für den **Amazon Echo Show 5 (1. Gen, LineageOS 18.1, Android 11, ohne Google-Dienste)** mit vollständiger Home-Assistant-Anbindung per **MQTT Discovery** und vollständiger Notfall-/Debug-Steuerung per **ADB**.
-
-## Grundprinzip
-
-Die App ist die **alleinige Instanz**, die weckt. Home Assistant konfiguriert Zeiten, Wochentage, Feiertags-Ausnahmen und Optionen und erhält Live-Status sowie Weckereignisse zurück. Fällt Home Assistant, Mosquitto, das WLAN oder der Radiostream aus, weckt die App trotzdem absolut zuverlässig mit der zuletzt gespeicherten Konfiguration (**Direct Boot / Device-Protected Storage**) — *lieber zu laut als gar nicht*.
-
-Die auf dem Echo Show 5 laufende **View Assist Companion App** wird nicht ersetzt oder angefasst: Unsere App legt sich ausschließlich beim Klingeln im Vollbild darüber (`showWhenLocked`, `turnScreenOn`) und gibt den Bildschirm nach `STOPP`, `SNOOZE`, `AWAKE` oder `Auto-Ende` sofort wieder frei.
-
-### Wichtige Defaults & Wecklogik
-- **Radiostream**: Media3/ExoPlayer auf `USAGE_ALARM`, Default WDR 4 (`https://wdr-wdr4-live.icecastssl.wdr.de/wdr/wdr4/live/mp3/128/stream.mp3`), sanftes Einblenden von **15 %** auf **70 %** über **100 Sekunden**.
-- **Stream-Überwachung (Watchdog)**: Prüft echten Fortschritt der Wiedergabeposition (`currentPositionMs`), nicht bloß „playing“. Startet der Stream nicht innerhalb von **15 s**, bricht er ab oder hängt länger als **10 s** im Buffering/Stillstand → sofortiger Wechsel auf den lokalen Weckton.
-- **Lokale Fallback-Kette**: Eigener gewählter Weckton (über App-Auswahl oder ADB-Pfad) → eingebauter Ton (`res/raw/fallback_alarm.wav`) → System-Alarmton.
-- **Eskalation**: Nach **10 Minuten** ohne Reaktion → lokaler Weckton mit **100 % Alarmlautstärke**.
-- **Auto-Ende**: Nach **15 Minuten** ohne Reaktion wird das Klingeln beendet.
-- **Nachwecker**: Endete ein Weckvorgang ohne `STOPP` und ohne `AWAKE` (Auto-Ende), klingelt **30 Minuten ab ursprünglicher Weckzeit** (Sicherheitsabstand mindestens +1 Min nach Auto-Ende) erneut direkt der lokale Weckton. `STOPP` oder `AWAKE` entschärfen den Nachwecker für diesen Tag.
-- **Snooze**: Standardmäßig **9 Minuten**; entschärft den Nachwecker **nicht**.
-- **Einmaliger + Wiederkehrender Wecker am selben Tag**: Beide lösen nacheinander zu ihrer jeweiligen Uhrzeit aus. Ausnahmedaten gelten nur für den wiederkehrenden Wecker.
+Ein vollständig lokaler, ausfallsicherer Android-Radiowecker (`de.alaze.haextendedalarmclock`) für den **Amazon Echo Show 5 (1. Gen, LineageOS 18.1, Android 11, ohne Google-Dienste)** — mit **lokalem Web-Interface**, **Home-Assistant-Integration per MQTT Discovery**, **OTA-Updates** und vollständiger **ADB-Schnittstelle**.
 
 ---
 
-## 1. Git & GitHub Schritt-für-Schritt einrichten (für Einsteiger)
+## Überblick & Architektur
 
-Da die App automatisch bei jedem Push über **GitHub Actions** getestet und als signiertes `.apk` gebaut wird, brauchst du kein Android Studio auf deinem PC.
+Die App ist die **alleinige Instanz**, die weckt. Home Assistant und das lokale Web-Interface konfigurieren Weckzeiten, Wochentage, Ausnahmedaten und Optionen und erhalten Live-Status sowie Weckereignisse zurück. Fällt Home Assistant, der MQTT-Broker, das WLAN oder der Radiostream aus, weckt die App trotzdem zuverlässig mit der zuletzt gespeicherten Konfiguration (**Direct Boot / Device-Protected Storage**) — *lieber zu laut als gar nicht*.
 
-### Schritt 1: Privates Repository auf GitHub anlegen
-1. Öffne [https://github.com/new](https://github.com/new) und melde dich an.
-2. **Repository name**: `ha-extended-alarm-clock`
-3. Sichtbarkeit auf **Private** stellen.
-4. **Wichtig**: Alle Haken darunter (*Add a README*, *.gitignore*, *license*) **ausgeschaltet lassen**, damit das Repo komplett leer startet.
-5. Auf **Create repository** klicken.
-
-### Schritt 2: Code auf deinen Rechner laden und zu GitHub hochladen
-Lade den Projektordner herunter (oder öffne ihn im Terminal) und führe diese Befehle im Projektordner aus:
-
-```bash
-# 1. Prüfen, ob Git schon initialisiert ist (falls noch kein .git Ordner existiert):
-git init -b main
-
-# 2. Einmalig deinen Namen & deine E-Mail für Git-Commits setzen (falls noch nicht geschehen):
-git config user.name "Dein Name"
-git config user.email "deine@email.de"
-
-# 3. Alle Dateien vormerken ("stagen") und als ersten Stand speichern ("commit"):
-git add .
-git commit -m "Initialer Aufbau HA Extended Alarm Clock"
-
-# 4. Dein privates GitHub-Repository als Ziel ("remote") verknüpfen
-#    (ersetze DEIN_GITHUB_NAME durch deinen GitHub-Benutzernamen):
-git remote add origin https://github.com/DEIN_GITHUB_NAME/ha-extended-alarm-clock.git
-
-# 5. Den Code zu GitHub hochladen ("push"):
-git push -u origin main
-```
-*Hinweis beim ersten `git push`*: GitHub verlangt bei HTTPS statt deines normalen Passworts ein **Personal Access Token** (auf GitHub unter *Settings → Developer settings → Personal access tokens → Tokens (classic)* mit Haken `repo` und `workflow` erzeugen) oder das Tool `gh auth login`.
-
-### Schritt 3: Einmaligen Signier-Keystore erzeugen (damit Updates per `adb install -r` funktionieren)
-Android erlaubt Updates über eine bestehende App nur, wenn alte und neue APK mit **demselben Schlüssel (Keystore)** signiert wurden. Den Keystore erzeugst du **einmalig** auf deinem PC (dazu brauchst du `keytool`, enthalten in jedem Java/JDK — oder in WSL/Linux `sudo apt install openjdk-17-jre-headless`):
-
-```bash
-keytool -genkeypair -v \
-  -keystore ha-alarm-release.jks \
-  -keyalg RSA -keysize 2048 -validity 10000 \
-  -alias ha_alarm_key
-```
-Vergib ein sicheres Passwort (am einfachsten für Keystore und Key identisch) und beantworte die kurzen Fragen. **Bewahre die Datei `ha-alarm-release.jks` sicher auf (z. B. im Passwortmanager) und lade sie NIEMALS direkt ins Git-Repo!**
-
-Wandle den Keystore anschließend in Base64-Text um:
-- **Linux / macOS**: `base64 -w 0 ha-alarm-release.jks`
-- **Windows (PowerShell)**: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("ha-alarm-release.jks")) | Set-Clipboard`
-
-### Schritt 4: GitHub Secrets eintragen
-Gehe in deinem GitHub-Repo auf **Settings → Secrets and variables → Actions → New repository secret** und lege diese 4 Secrets an:
-
-| Secret-Name | Inhalt |
-|---|---|
-| `KEYSTORE_BASE64` | Der kopierte Base64-Text deiner `ha-alarm-release.jks` |
-| `KEYSTORE_PASSWORD` | Dein vergebenes Keystore-Passwort |
-| `KEY_ALIAS` | `ha_alarm_key` |
-| `KEY_PASSWORD` | Dein vergebenes Key-Passwort |
-
-### Schritt 5: APK bauen lassen & Release erstellen
-- **Bei jedem `git push`**: Unter dem Tab **Actions** siehst du den laufenden Build inkl. aller Unit-Tests. Unten bei **Artifacts** kannst du `ha-extended-alarm-clock-apk` direkt herunterladen.
-- **Offizielles Release mit Versionstag `v1.0.0`**:
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-GitHub Actions erstellt dann automatisch unter **Releases** einen Eintrag mit der signierten Datei `ha-extended-alarm-clock-1.0.0.apk`.
+Die auf dem Echo Show 5 laufende **View Assist Companion App** bleibt vollständig unberührt: `HA Extended Alarm Clock` legt sich ausschließlich beim Klingeln im Vollbild darüber (`showWhenLocked`, `turnScreenOn`, ohne Heads-up-Banner) und gibt den Bildschirm nach **STOPP**, **SNOOZE**, **Wach (AWAKE)** oder **Auto-Ende** sofort wieder frei.
 
 ---
 
-## 2. Installation per ADB auf dem Echo Show 5
+## Features
 
-Verbindung über WLAN-ADB aufbauen und APK installieren (für Updates ebenfalls `-r` verwenden — alle Einstellungen bleiben erhalten):
+- **Ausfallsicherer Radiowecker (`USAGE_ALARM`)**:
+  - Internetradio via Media3/ExoPlayer (Default: WDR 4), sanftes Einblenden von **15 % → 70 %** über **100 Sekunden**.
+  - **Stream-Watchdog**: Prüft echten Fortschritt der Wiedergabeposition (`currentPositionMs`). Startet der Stream nicht binnen **15 s**, bricht ab oder hängt länger als **10 s** → sofortiger Wechsel auf den lokalen Weckton.
+  - **3-stufige Fallback-Kette**: Eigene lokale Audiodatei (Direct-Boot-sicher kopiert) → eingebauter Standardton → System-Alarmton.
+  - **Eskalation & Auto-Ende**: Nach **10 Min** ohne Reaktion → lokaler Weckton auf **100 %**; nach **15 Min** automatisches Ende.
+  - **Nachwecker**: Endete ein Weckvorgang ohne `STOPP` und ohne `AWAKE`, klingelt **30 Min ab Original-Weckzeit** (mind. +1 Min nach Auto-Ende) erneut der lokale Weckton. `STOPP` und `AWAKE` entschärfen ihn für den Tag; `SNOOZE` (Default **9 Min**) entschärft ihn **nicht**.
+  - **Flexibler Zeitplan**: Wiederkehrender Wochenplan (mit Ausnahmedaten für Urlaub/Feiertage und „Nächsten Termin aussetzen“) + paralleler Einmalwecker (am selben Tag lösen beide nacheinander aus), sommer-/winterzeitsicher (`ZonedDateTime`).
+- **Lokales Web-Interface (`http://<ECHO-IP>:8080`)**:
+  - Live-Status, Schnellaktionen (Test, Stream-Fail-Test, Stopp, Snooze, Wach, Aussetzen) und komfortable Konfiguration von **MQTT**, **Weckern**, **Ausnahmen**, **Audio-Optionen** und **OTA-Updates** direkt im Browser — ganz ohne ADB-Befehle.
+  - Läuft komplett offline im lokalen WLAN, geschützt durch ein frei wählbares lokales Passwort (PBKDF2-HMAC-SHA256 + Zufalls-Salt, In-Memory-Session-Token, Login-Ratenbegrenzung).
+- **Home Assistant MQTT Discovery (23 Entitäten)**:
+  - Automatische Geräte-Erkennung über Eclipse Paho `mqttv3` mit LWT-Verfügbarkeit, 60-s-Heartbeat, exponentiellem Reconnect-Backoff und striktem Schutz gegen retained Command-Nachrichten.
+- **OTA-App-Updates**:
+  - Direkter Update-Check & Download über **GitHub Releases** (öffentliche oder private Repos per Read-only-Token) oder eine **direkte APK-URL** — auslösbar im Web-Interface, direkt am Echo Show 5, per Home-Assistant-Button oder per ADB.
+- **Direct Boot & Selbstprüfung**:
+  - Alle Einstellungen und der eigene Weckton liegen im `DeviceProtectedStorage`. Nach Stromausfall/Reboot plant `LOCKED_BOOT_COMPLETED` den nächsten Alarm direkt neu ein — noch vor der Entsperrung. Zusätzlich prüft die App bei Start und MQTT-Connect selbstständig, ob Androids `AlarmManager` den nächsten Termin wirklich hält.
+
+---
+
+## 1. Installation auf dem Echo Show 5
+
+### Schritt 1: Signierte APK herunterladen
+Lade unter **Releases** auf GitHub die aktuelle signierte Datei `ha-extended-alarm-clock-<version>.apk` herunter (z. B. `v1.1.0`).
+
+### Schritt 2: Einmalige Installation & Rechte per ADB
+Verbinde deinen Rechner über WLAN-ADB mit dem Echo Show 5 (IP ggf. anpassen) und führe diese Befehle einmalig aus:
 
 ```bash
 # 1. Mit dem Echo Show 5 verbinden
 adb connect 192.168.42.54:5555
 
-# 2. App installieren (oder aktualisieren mit -r)
-adb -s 192.168.42.54:5555 install -r ha-extended-alarm-clock-1.0.0.apk
+# 2. App installieren (für spätere Updates ebenfalls -r verwenden – Daten bleiben erhalten)
+adb -s 192.168.42.54:5555 install -r ha-extended-alarm-clock-1.1.0.apk
 
-# 3. WICHTIG: Akku-Optimierung deaktivieren (Doze-Ausnahme für zuverlässigen MQTT-Dienst)
+# 3. Akku-Optimierung deaktivieren (Doze-Ausnahme für zuverlässigen Hintergrunddienst)
 adb -s 192.168.42.54:5555 shell dumpsys deviceidle whitelist +de.alaze.haextendedalarmclock
 
-# 4. Über anderen Apps einblenden erlauben (damit Vollbild-Wecker über View Assist aufgeht)
+# 4. Vollbild-Wecker über View Assist erlauben
 adb -s 192.168.42.54:5555 shell appops set de.alaze.haextendedalarmclock SYSTEM_ALERT_WINDOW allow
 
-# 5. Hintergrundbetrieb & OTA-Installation explizit erlauben
+# 5. Hintergrundbetrieb & OTA-Installationen erlauben
 adb -s 192.168.42.54:5555 shell appops set de.alaze.haextendedalarmclock RUN_IN_BACKGROUND allow
 adb -s 192.168.42.54:5555 shell appops set de.alaze.haextendedalarmclock RUN_ANY_IN_BACKGROUND allow
 adb -s 192.168.42.54:5555 shell appops set de.alaze.haextendedalarmclock REQUEST_INSTALL_PACKAGES allow
 
-# 6. Optional: Info-Activity einmalig öffnen (Status, Weckton-Auswahl & OTA-Updates)
+# 6. App einmalig öffnen (startet Hintergrunddienst & zeigt die lokale Web-Adresse an)
 adb -s 192.168.42.54:5555 shell am start -n de.alaze.haextendedalarmclock/.ui.InfoActivity
 ```
 
-### OTA-Updates (ohne PC / ohne ADB-Kabel)
-Die App kann Updates direkt über **GitHub Releases** (Tag `v*`) oder eine **Direkt-URL** (z. B. `http://<HA-IP>:8123/local/ha-extended-alarm-clock.apk`) herunterladen und den Android-Installer mit einem Tipp öffnen:
-- **Über GitHub Releases (privates Repo):** Einmalig ein Read-only Fine-grained Token (nur *Contents: Read*) setzen:
-  ```bash
-  adb -s 192.168.42.54:5555 shell am broadcast \
-    -n de.alaze.haextendedalarmclock/.adb.AdbCommandReceiver \
-    -a de.alaze.haextendedalarmclock.CMD \
-    --es cmd SET_OTA \
-    --es repo "NilsAla/ha-extendedAlarmclock" \
-    --es token "github_pat_DEIN_TOKEN"
-  ```
-- **Oder über Home Assistant `/config/www/` (ganz ohne GitHub-Token):**
-  ```bash
-  adb -s 192.168.42.54:5555 shell am broadcast \
-    -n de.alaze.haextendedalarmclock/.adb.AdbCommandReceiver \
-    -a de.alaze.haextendedalarmclock.CMD \
-    --es cmd SET_OTA \
-    --es url "http://192.168.42.10:8123/local/ha-extended-alarm-clock.apk"
-  ```
-- **Auslösen:** Entweder in der **Info-Activity** (*Nach Update suchen* → *Herunterladen & installieren*), über den Home-Assistant-Button **„Update installieren“** oder per ADB (`--es cmd OTA_UPDATE`). *(Voraussetzung für Updates ohne Datenverlust: die einmalige Keystore-Einrichtung in den GitHub Secrets.)*
+### Schritt 3: Ersteinrichtung bequem im Browser
+1. Öffne im Browser auf deinem PC oder Smartphone **`http://192.168.42.54:8080`** (die genaue URL steht auch unten in der App-Ansicht auf dem Echo Show 5).
+2. Lege beim ersten Aufruf dein lokales Web-Passwort fest (mind. 4 Zeichen).
+3. Trage im Reiter **MQTT / Home Assistant** deinen Mosquitto-Broker ein und klicke auf **MQTT speichern & verbinden** — alle 23 Home-Assistant-Entitäten erscheinen sofort automatisch.
+4. Optional im Reiter **OTA-Update** dein GitHub-Repo (und bei privatem Repo ein Read-only-Token) hinterlegen, damit künftige Updates ganz ohne Kabel/ADB laufen.
 
-Logcat live mitlesen (Tag `HAExtAlarm`):
-```bash
-adb -s 192.168.42.54:5555 logcat -s HAExtAlarm
-```
+> **Web-Passwort vergessen?** Öffne die App direkt am Echo Show 5 und tippe auf **„Web-Passwort zurücksetzen“** — oder führe per ADB `$ADB --es cmd RESET_WEB_PASS` aus.
 
 ---
 
-## 3. Eigenen lokalen Weckton wählen (Fallback & Eskalation)
+## 2. Eigenen lokalen Weckton wählen
 
-Du hast zwei Wege, einen eigenen Weckton für Stream-Ausfall, Eskalation und Nachwecker festzulegen:
-1. **Direkt in der App (empfohlen)**: Info-Ansicht öffnen (`am start -n de.alaze.haextendedalarmclock/.ui.InfoActivity`), auf **„Audiodatei wählen“** tippen, beliebige MP3/OGG/WAV auswählen und per **„Probehören“** testen. Die App kopiert die Datei automatisch in ihren **Direct-Boot-Speicher**, sodass sie auch nach einem Stromausfall vor Entsperrung funktioniert.
-2. **Per ADB**: Audiodatei aufs Gerät kopieren (z. B. `adb push mein_ton.mp3 /sdcard/Music/mein_ton.mp3`) und via `SET_OPTIONS --es custom_tone_path /sdcard/Music/mein_ton.mp3` setzen.
+Für Stream-Ausfall, Eskalation und Nachwecker kannst du jederzeit einen eigenen Ton festlegen:
+1. **Direkt auf dem Echo Show 5 (empfohlen)**: Info-Ansicht öffnen → **„Audiodatei wählen“** → MP3/OGG/WAV auswählen → **„Probehören“**. Die App kopiert die Datei automatisch in ihren Direct-Boot-Speicher.
+2. **Per ADB**: Datei aufs Gerät kopieren (`adb push ton.mp3 /sdcard/Music/ton.mp3`) und via `SET_OPTIONS --es custom_tone_path /sdcard/Music/ton.mp3` setzen.
 
 ---
 
-## 4. MQTT-Einrichtung & Home-Assistant-Entitäten
+## 3. OTA-Updates & GitHub Releases
 
-Einmalig per ADB den vorhandenen Mosquitto-Broker setzen (das Passwort wird **niemals** in Statusantworten oder Logcat ausgegeben):
+### Neues Release auf GitHub bauen (1-Klick-Workflow)
+Du brauchst lokal kein Android Studio und keine Git-Tag-Befehle:
+1. Auf GitHub im Repository auf **Actions** → **Android Build, Tests & Release** → **Run workflow** klicken.
+2. Im Feld **`release_tag`** die gewünschte Version eintragen (z. B. `v1.1.0` oder `v1.2.0`) und starten.
+3. GitHub führt alle Unit-Tests aus, baut die signierte Release-APK und veröffentlicht automatisch das fertige **GitHub Release** mit angehängter `.apk`.
 
-```bash
-adb -s 192.168.42.54:5555 shell am broadcast \
-  -n de.alaze.haextendedalarmclock/.adb.AdbCommandReceiver \
-  -a de.alaze.haextendedalarmclock.CMD \
-  --es cmd SET_MQTT \
-  --es host "192.168.42.10" \
-  --ei port 1883 \
-  --es user "mqtt_user" \
-  --es pass "DEIN_PASSWORT" \
-  --es device_name "Nachttisch-Wecker" \
-  --ez tls false
-```
-Optional können `--es client_id "..."` und `--es prefix "ha_extended_alarm_clock/nachttisch_wecker"` angegeben werden.
+*(Alternativ löst auch ein klassischer Git-Tag-Push `git tag v1.2.0 && git push origin v1.2.0` denselben Release-Build aus.)*
 
-### Automatisch erkannte Home-Assistant-Entitäten (MQTT Discovery)
+### Update auf dem Echo Show 5 einspielen
+- **Im Web-Interface**: Reiter **OTA-Update** → **Nach Update suchen** → **Herunterladen & installieren** (anschließend einmal auf dem Echo Show 5 bestätigen).
+- **Direkt auf dem Echo Show 5**: In der App auf **„Nach Update suchen“** → **„Herunterladen & installieren“** tippen.
+- **In Home Assistant**: Button **„Update installieren“** drücken.
+- **Privates GitHub-Repo**: Einmalig ein **Fine-grained Personal Access Token** mit ausschließlich **Contents: Read-only** für das Repo erstellen und im Web-Interface (Reiter *OTA-Update*) oder per ADB (`SET_OTA`) hinterlegen. Alternativ funktioniert auch eine lokale Direkt-URL (z. B. `http://<HA-IP>:8123/local/ha-extended-alarm-clock.apk`) komplett ohne Token.
+
+---
+
+## 4. Home Assistant MQTT Discovery (23 Entitäten)
+
 Standard-Präfix `<prefix>` = `ha_extended_alarm_clock/<geraete_slug>` (z. B. `ha_extended_alarm_clock/nachttisch_wecker`).
 
 | Plattform | Entität | Funktion / Werte |
@@ -197,85 +126,78 @@ Standard-Präfix `<prefix>` = `ha_extended_alarm_clock/<geraete_slug>` (z. B. `h
 | `button` | **Wach** | Stoppt Klingeln + entschärft Nachwecker & Snoozes für heute |
 | `button` | **Test in 10 s** | Startet normalen Testalarm in 10 s |
 | `button` | **Test Stream-Ausfall** | Startet Testalarm mit erzwungenem Stream-Ausfall in 10 s |
+| `button` | **Update installieren** | Prüft GitHub-Release / Direkt-URL und startet OTA-Installer |
 | `event` | **Weckereignisse** | `alarm_started`, `stream_ok`, `stream_failed_fallback`, `escalated`, `snoozed`, `stopped`, `awake`, `auto_end`, `nachwecker_started` |
 
 **Ausnahmedaten per MQTT** (Feiertage/Urlaub für die nächsten ~60 Tage):
-- Topic: `<prefix>/exceptions/set` (nicht retained senden!)
+- Topic: `<prefix>/exceptions/set` (**nicht** retained senden!)
 - Payload: JSON-Array aus ISO-Daten, z. B. `["2026-12-25","2026-12-26","2027-01-01"]`
 
 ---
 
-## 5. Vollständige ADB-Befehlsreferenz
+## 5. Vollständige ADB-Befehlsreferenz (Fallback & Debug)
 
-Alle Befehle gehen explizit an `de.alaze.haextendedalarmclock/.adb.AdbCommandReceiver` und liefern direkt ein kompaktes JSON über `data="{...}"` zurück (in Home Assistant über `androidtv.adb_command` direkt im Attribut `adb_response` auslesbar). Alle Befehle sind idempotent.
+Alle Befehle gehen explizit an `de.alaze.haextendedalarmclock/.adb.AdbCommandReceiver` und liefern kompaktes JSON via `setResultData()` zurück (in Home Assistant über `androidtv.adb_command` direkt im Attribut `adb_response` nutzbar).
 
 ```bash
-# Abkürzung für die Beispiele unten:
+# Abkürzung für die Beispiele:
 ADB="adb -s 192.168.42.54:5555 shell am broadcast -n de.alaze.haextendedalarmclock/.adb.AdbCommandReceiver -a de.alaze.haextendedalarmclock.CMD"
 
-# 1. Status abfragen
+# Status inkl. Web-URL, MQTT & AlarmManager-Check abfragen
 $ADB --es cmd STATUS
 
-# 2. Wiederkehrenden Wecker setzen (Mo-Fr 06:30, aktiv)
+# Wiederkehrenden Wecker setzen (Mo–Fr 06:30, aktiv)
 $ADB --es cmd SET_WEEKLY --es time "06:30" --es days "1,2,3,4,5" --ez enabled true
 
-# 3. Einmaligen Wecker setzen
+# Einmaligen Wecker setzen / löschen
 $ADB --es cmd SET_ONCE --es datetime "2026-12-24T08:00"
-
-# 4. Einmaligen Wecker löschen
 $ADB --es cmd CLEAR_ONCE
 
-# 5. Ausnahmedaten (Feiertage/Urlaub) setzen
+# Ausnahmedaten (Feiertage/Urlaub) setzen
 $ADB --es cmd SET_EXCEPTIONS --es dates '["2026-12-25","2026-12-26"]'
 
-# 6. Nächsten Termin einmalig aussetzen / wieder zurücknehmen
+# Nächsten Termin einmalig aussetzen / zurücknehmen
 $ADB --es cmd SKIP_NEXT
 $ADB --es cmd UNSKIP
 
-# 7. Optionen ändern (alle Parameter optional einzeln nutzbar)
+# Audio- & Ablauf-Optionen ändern (alle Parameter optional einzeln nutzbar)
 $ADB --es cmd SET_OPTIONS \
   --es stream_url "https://wdr-wdr4-live.icecastssl.wdr.de/wdr/wdr4/live/mp3/128/stream.mp3" \
-  --ei fade_start 15 \
-  --ei target_volume 70 \
-  --ei fade_sec 100 \
-  --ei escalation_min 10 \
-  --ei auto_end_min 15 \
-  --ei nachwecker_min 30 \
-  --ei snooze_min 9 \
+  --ei fade_start 15 --ei target_volume 70 --ei fade_sec 100 \
+  --ei escalation_min 10 --ei auto_end_min 15 \
+  --ei nachwecker_min 30 --ei snooze_min 9 \
   --es custom_tone_path ""
 
-# 8. MQTT konfigurieren
+# MQTT konfigurieren (alternativ zum Web-Interface)
 $ADB --es cmd SET_MQTT --es host "192.168.42.10" --ei port 1883 --es user "mqtt" --es pass "geheim" --es device_name "Nachttisch-Wecker" --ez tls false
 
-# 9. Laufenden Alarm steuern
+# OTA-Quelle konfigurieren & Update starten
+$ADB --es cmd SET_OTA --es repo "NilsAla/ha-extendedAlarmclock" --es token "github_pat_..."
+$ADB --es cmd OTA_UPDATE --ez force false
+
+# Laufenden Alarm steuern & Testalarme auslösen
 $ADB --es cmd STOP
 $ADB --es cmd SNOOZE
 $ADB --es cmd AWAKE
-
-# 10. Testalarme (in 10 s, normal oder mit Stream-Ausfall)
 $ADB --es cmd TEST
 $ADB --es cmd TEST --es mode stream_fail --ei delay_sec 10
+
+# Vergessenes Web-UI-Passwort zurücksetzen
+$ADB --es cmd RESET_WEB_PASS
 ```
 
-Beispiel-Aufruf direkt aus einer Home-Assistant-Aktion (`androidtv.adb_command`):
-```yaml
-action: androidtv.adb_command
-target:
-  entity_id: media_player.echo_show_5
-data:
-  command: >-
-    am broadcast -n de.alaze.haextendedalarmclock/.adb.AdbCommandReceiver
-    -a de.alaze.haextendedalarmclock.CMD --es cmd STATUS
+Live-Logs ansehen (Tag `HAExtAlarm`):
+```bash
+adb -s 192.168.42.54:5555 logcat -s HAExtAlarm
 ```
 
 ---
 
 ## 6. Beispiel-Automationen für Home Assistant
 
-*(Entitäts-IDs ggf. an deinen gewählten Gerätenamen anpassen, hier `nachttisch_wecker`.)*
+*(Entitäts-IDs ggf. an deinen Gerätenamen anpassen, hier `nachttisch_wecker`.)*
 
-### A) Bad-Sensor → Button „Wach“ (AWAKE)
-Entschärft Nachwecker & offene Snoozes, sobald morgens Präsenz im Bad erkannt wird:
+### A) Bad-Präsenz → Button „Wach“ (AWAKE)
 ```yaml
 alias: "Wecker: Bad-Präsenz meldet Wach (AWAKE)"
 trigger:
@@ -293,8 +215,7 @@ action:
 mode: single
 ```
 
-### B) Arbeitstag- / Feiertags-Kalender → Ausnahmen der nächsten 60 Tage senden
-Sendet täglich um 03:15 Uhr (und bei HA-Start) alle Feiertage/Urlaubstage der nächsten 60 Tage als JSON-Liste an die App:
+### B) Feiertags- & Urlaubskalender → Ausnahmen der nächsten 60 Tage senden
 ```yaml
 alias: "Wecker: Ausnahmedaten der nächsten 60 Tage synchronisieren"
 trigger:
@@ -337,8 +258,7 @@ action:
 mode: single
 ```
 
-### C) App offline oder kein nächster Wecker am Vorabend → Push aufs Handy
-Warnt dich abends um 21:00 Uhr, falls der Wecker offline ist, kein Heartbeat mehr kommt oder für morgen kein Termin geplant ist:
+### C) Vorabend-Prüfung (Offline oder kein Wecker aktiv)
 ```yaml
 alias: "Wecker: Vorabend-Prüfung (Offline oder kein Wecker)"
 trigger:
@@ -374,30 +294,35 @@ mode: single
 
 ## 7. Wichtiger Hinweis: „Beenden erzwingen“ (Force Stop)
 
-Android löscht bei **Einstellungen → Apps → Beenden erzwingen (`am force-stop`)** konsequent **alle** geplanten `AlarmManager`-Termine einer App und blockiert Broadcast-Receiver (inkl. `BOOT_COMPLETED`), bis die App einmalig wieder manuell gestartet wird.
+Android löscht bei **Einstellungen → Apps → Beenden erzwingen (`am force-stop`)** sämtliche geplanten `AlarmManager`-Termine einer App und blockiert Broadcast-Receiver (inkl. `BOOT_COMPLETED`), bis die App einmalig wieder manuell gestartet wird.
 
-**So erkennst du ein Force-Stop sofort:**
-1. In Home Assistant wechselt `binary_sensor.<geraet>_online` über den MQTT Last Will innerhalb von ca. 45–60 s auf **Aus (Offline)** und `sensor.<geraet>_letzter_heartbeat` bleibt stehen.
-2. Per ADB-Abfrage (`STATUS`) zeigt das Feld `"alarm_scheduled_in_system": false` an, sobald die App wieder angesprochen wird — und der automatische Self-Check bei App-Start oder MQTT-Reconnect plant den nächsten Termin direkt wieder im `AlarmManager` ein.
-3. Vermeide daher `am force-stop`; nutze für Neustarts stattdessen einen normalen Geräte-Reboot (`adb reboot`).
+- **Erkennung**: `binary_sensor.<geraet>_online` fällt per MQTT Last Will nach ca. 45–60 s auf **Offline** und der Heartbeat bleibt stehen.
+- **Empfehlung**: Vermeide `am force-stop`; nutze für Neustarts stattdessen einen normalen Reboot (`adb reboot`).
 
 ---
 
-## 8. Testanleitung (Checkliste vor dem ersten Einsatz)
+## 8. Selbst bauen & Signier-Keystore (CI / GitHub Actions)
 
-1. **TEST normal (Radio + Fade-In + Vollbild-Overlay)**:
-   - In HA auf **„Test in 10 s“** drücken (oder ADB `TEST`).
-   - Nach 10 s schaltet sich der Bildschirm an, die Vollbild-Uhr legt sich über View Assist, WDR 4 blendet ab 15 % hoch, in HA erscheinen nacheinander die Events `alarm_started` → `stream_ok`.
-   - Auf **STOPP** tippen → Ton aus, Alarmlautstärke wiederhergestellt, View Assist sofort wieder sichtbar, Event `stopped`.
-2. **TEST Stream-Ausfall (Watchdog + Fallback-Kette)**:
-   - In HA auf **„Test Stream-Ausfall“** drücken (oder ADB `TEST --es mode stream_fail`).
-   - Nach kurzem Verbindungsversuch greift der Watchdog, schaltet sofort auf deinen lokalen Weckton um und sendet das Event `stream_failed_fallback`.
-3. **Neustart-Test (Direct Boot nach Stromausfall)**:
-   - Einen Wecker 3 Minuten in der Zukunft stellen (`SET_ONCE`), dann `adb -s 192.168.42.54:5555 reboot`.
-   - Gerät **nicht** entsperren. Prüfen: Nach dem Hochfahren plant `LOCKED_BOOT_COMPLETED` den Wecker direkt neu ein und er klingelt pünktlich über dem Sperrbildschirm.
-4. **Nachwecker-Test**:
-   - Kurzzeitig Optionen senken: `SET_OPTIONS --ei auto_end_min 1 --ei nachwecker_min 2` und einen echten Einmalwecker in 1 Minute setzen (`SET_ONCE`).
-   - Nicht auf STOPP drücken → nach 1 Minute erfolgt `auto_end`, 1 Minute später startet automatisch der **Nachwecker** mit lokalem Weckton (`nachwecker_started`).
-   - Danach Standardwerte wiederherstellen (`--ei auto_end_min 15 --ei nachwecker_min 30`).
-5. **Ausnahmedatum-Test**:
-   - Wiederkehrenden Wecker für heute/morgen aktivieren, das entsprechende Datum per `SET_EXCEPTIONS` (oder MQTT `.../exceptions/set`) senden und per `STATUS` prüfen, dass `next_alarm_iso` sauber auf den nächsten gültigen Tag springt.
+Für eigene Forks oder Neuaufsetzungen baut `.github/workflows/android-ci.yml` bei jedem Push automatisch alle Unit-Tests (`gradle testDebugUnitTest`) und die APK.
+
+Damit Updates per `adb install -r` und OTA ohne Deinstallation funktionieren, müssen alle Builds mit demselben Keystore signiert sein:
+1. Einmalig PKCS12-Keystore erzeugen (**niemals** ins Repo committen):
+   ```bash
+   keytool -genkeypair -v -keystore ha-alarm-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias ha_alarm_key
+   ```
+2. Base64-String erzeugen (macOS: `base64 -i ha-alarm-release.jks | tr -d '\n'`, Linux: `base64 -w 0 ha-alarm-release.jks`).
+3. In GitHub unter **Settings → Secrets and variables → Actions** die 4 Secrets anlegen:
+   - `KEYSTORE_BASE64`
+   - `KEYSTORE_PASSWORD`
+   - `KEY_ALIAS` (`ha_alarm_key`)
+   - `KEY_PASSWORD`
+
+---
+
+## 9. Test-Checkliste vor dem Alltagseinsatz
+
+1. **Test normal**: Über Web-UI oder HA auf **„Test in 10 s“** drücken → Vollbild-Wecker legt sich über View Assist, Radio blendet ab 15 % hoch, Events `alarm_started` → `stream_ok`; **STOPP** stellt Lautstärke & View Assist sofort wieder her.
+2. **Test Stream-Ausfall**: **„Test Stream-Fail“** drücken → Watchdog schaltet auf lokalen Weckton um (`stream_failed_fallback`).
+3. **Neustart-Test (Direct Boot)**: Einmalwecker 3 Min in der Zukunft setzen, `adb reboot`, Gerät **nicht** entsperren → weckt pünktlich über dem Sperrbildschirm.
+4. **Nachwecker-Test**: Kurzzeitig `auto_end_min=1`, `nachwecker_min=2` setzen, nicht auf STOPP drücken → nach Auto-Ende startet der Nachwecker automatisch mit lokalem Ton (`nachwecker_started`). Danach zurück auf `15` / `30`.
+5. **Ausnahmen-Test**: Heutiges/morgiges Datum als Ausnahme eintragen → nächster Termin springt sauber auf den nächsten gültigen Tag.
