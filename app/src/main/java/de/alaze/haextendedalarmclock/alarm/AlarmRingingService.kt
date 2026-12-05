@@ -1,5 +1,6 @@
 package de.alaze.haextendedalarmclock.alarm
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -92,6 +93,13 @@ class AlarmRingingService : Service() {
                 startRingingSession(type, origin, forceFail)
                 return START_STICKY
             }
+            ACTION_UI_VISIBLE -> {
+                if (activeSession) {
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(NOTIFICATION_ID, buildRingingNotification(activeType, useHeadsUpFullScreen = false))
+                }
+                return START_STICKY
+            }
         }
         return START_NOT_STICKY
     }
@@ -112,7 +120,10 @@ class AlarmRingingService : Service() {
         acquireLocks()
         volumeController.captureOriginalVolume()
 
-        val notification = buildRingingNotification(type)
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        val needsFullScreenWake = !pm.isInteractive || km.isKeyguardLocked
+        val notification = buildRingingNotification(type, useHeadsUpFullScreen = needsFullScreenWake)
         startForeground(NOTIFICATION_ID, notification)
 
         val options = app.stateStore.getSnapshot().options
@@ -444,20 +455,34 @@ class AlarmRingingService : Service() {
 
     private fun ensureNotificationChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Aktiver Wecker",
+        val wakeChannel = NotificationChannel(
+            CHANNEL_ID_WAKE,
+            "Wecker (Bildschirm wecken)",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Vollbild-Benachrichtigung während des Klingelns"
+            description = "Weckt den Bildschirm bei ausgeschaltetem Display"
             setSound(null, null)
             enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
-        nm.createNotificationChannel(channel)
+        val silentChannel = NotificationChannel(
+            CHANNEL_ID_SILENT,
+            "Aktiver Wecker",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Dezente Hintergrund-Benachrichtigung während des Klingelns"
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        }
+        nm.createNotificationChannel(wakeChannel)
+        nm.createNotificationChannel(silentChannel)
     }
 
-    private fun buildRingingNotification(type: AlarmType): Notification {
+    private fun buildRingingNotification(
+        type: AlarmType,
+        useHeadsUpFullScreen: Boolean
+    ): Notification {
         val fullScreenIntent = Intent(this, AlarmRingingActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
@@ -473,16 +498,25 @@ class AlarmRingingService : Service() {
             AlarmType.TEST -> "Testalarm aktiv"
             else -> "Wecker klingelt"
         }
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val channelId = if (useHeadsUpFullScreen) CHANNEL_ID_WAKE else CHANNEL_ID_SILENT
+        val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_alarm_notification)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(label)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)
+            .setSilent(true)
+            .setContentIntent(fullScreenPi)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setFullScreenIntent(fullScreenPi, true)
-            .build()
+
+        if (useHeadsUpFullScreen) {
+            builder
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setFullScreenIntent(fullScreenPi, true)
+        } else {
+            builder.setPriority(NotificationCompat.PRIORITY_LOW)
+        }
+        return builder.build()
     }
 
     override fun onDestroy() {
@@ -496,13 +530,15 @@ class AlarmRingingService : Service() {
     companion object {
         const val ACTION_START = "de.alaze.haextendedalarmclock.RING_START"
         const val ACTION_STOP = "de.alaze.haextendedalarmclock.RING_STOP"
+        const val ACTION_UI_VISIBLE = "de.alaze.haextendedalarmclock.RING_UI_VISIBLE"
         const val ACTION_CLOSE_RINGING_UI = "de.alaze.haextendedalarmclock.CLOSE_RINGING_UI"
 
         private const val EXTRA_ALARM_TYPE = "extra_alarm_type"
         private const val EXTRA_ORIGIN_EPOCH_MS = "extra_origin_epoch_ms"
         private const val EXTRA_FORCE_STREAM_FAIL = "extra_force_stream_fail"
 
-        private const val CHANNEL_ID = "ha_ext_alarm_ringing"
+        private const val CHANNEL_ID_WAKE = "ha_ext_alarm_ringing_wake"
+        private const val CHANNEL_ID_SILENT = "ha_ext_alarm_ringing_silent"
         private const val NOTIFICATION_ID = 4101
 
         fun startRinging(
@@ -518,6 +554,13 @@ class AlarmRingingService : Service() {
                 putExtra(EXTRA_FORCE_STREAM_FAIL, forceStreamFail)
             }
             context.startForegroundService(intent)
+        }
+
+        fun notifyUiVisible(context: Context) {
+            val intent = Intent(context, AlarmRingingService::class.java).apply {
+                action = ACTION_UI_VISIBLE
+            }
+            runCatching { context.startService(intent) }
         }
 
         fun stopRinging(context: Context) {

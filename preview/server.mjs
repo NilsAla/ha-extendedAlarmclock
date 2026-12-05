@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const port = Number(process.env.PORT || 3000);
+const port = 3000;
 
 const htmlPath = path.join(__dirname, 'index.html');
 const wavPath = path.join(rootDir, 'app/src/main/res/raw/fallback_alarm.wav');

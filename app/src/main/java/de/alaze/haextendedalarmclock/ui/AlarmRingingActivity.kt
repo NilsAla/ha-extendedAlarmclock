@@ -115,7 +115,15 @@ class AlarmRingingActivity : AppCompatActivity(), AlarmStateStore.Listener {
             finishAndRemoveTask()
             return
         }
+        AlarmRingingService.notifyUiVisible(this)
         handler.post(clockTickRunnable)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            enterImmersiveMode()
+        }
     }
 
     override fun onPause() {
