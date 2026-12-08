@@ -14,13 +14,13 @@ import org.junit.Test
 class HaDiscoveryBuilderTest {
 
     @Test
-    fun discoveryContainsAll22EntitiesWithUniqueIdsAndValidJson() {
+    fun discoveryContainsAll24EntitiesWithUniqueIdsAndValidJson() {
         val cfg = MqttConfig(
             host = "192.168.42.10",
             deviceName = "Nachttisch-Wecker"
         )
         val messages = HaDiscoveryBuilder.buildAll(cfg)
-        assertEquals(23, messages.size)
+        assertEquals(24, messages.size)
 
         val uniqueIds = mutableSetOf<String>()
         for (msg in messages) {
@@ -37,6 +37,12 @@ class HaDiscoveryBuilderTest {
         val onlineJson = JSONObject(onlineMsg.payload)
         assertFalse(onlineJson.has("availability_topic"))
         assertEquals("ha_extended_alarm_clock/nachttisch_wecker/availability", onlineJson.getString("state_topic"))
+
+        // Verify exceptions_count diagnostic sensor is declared
+        val exceptionsMsg = messages.first { it.topic.endsWith("/exceptions_count/config") }
+        val exceptionsJson = JSONObject(exceptionsMsg.payload)
+        assertEquals("ha_extended_alarm_clock/nachttisch_wecker/state/exceptions_count", exceptionsJson.getString("state_topic"))
+        assertEquals("diagnostic", exceptionsJson.getString("entity_category"))
 
         // Verify Event entity declares all 9 alarm event types
         val eventMsg = messages.first { it.topic.contains("/event/") }

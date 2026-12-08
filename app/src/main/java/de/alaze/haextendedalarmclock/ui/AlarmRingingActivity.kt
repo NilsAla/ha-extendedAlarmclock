@@ -50,7 +50,7 @@ class AlarmRingingActivity : AppCompatActivity(), AlarmStateStore.Listener {
 
     private val closeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            finishAndRemoveTask()
+            closeSafely()
         }
     }
 
@@ -88,12 +88,12 @@ class AlarmRingingActivity : AppCompatActivity(), AlarmStateStore.Listener {
 
         btnStop.setOnClickListener {
             app.alarmController.stopAlarm()
-            finishAndRemoveTask()
+            closeSafely()
         }
 
         btnSnooze.setOnClickListener {
             app.alarmController.snoozeAlarm()
-            finishAndRemoveTask()
+            closeSafely()
         }
 
         ContextCompat.registerReceiver(
@@ -112,7 +112,7 @@ class AlarmRingingActivity : AppCompatActivity(), AlarmStateStore.Listener {
         super.onResume()
         enterImmersiveMode()
         if (!app.stateStore.getRingingState().isRinging) {
-            finishAndRemoveTask()
+            closeSafely()
             return
         }
         AlarmRingingService.notifyUiVisible(this)
@@ -141,10 +141,16 @@ class AlarmRingingActivity : AppCompatActivity(), AlarmStateStore.Listener {
     override fun onStateChanged(snapshot: AlarmSnapshot, ringing: RingingState) {
         runOnUiThread {
             if (!ringing.isRinging) {
-                finishAndRemoveTask()
+                closeSafely()
             } else {
                 renderState(snapshot, ringing)
             }
+        }
+    }
+
+    private fun closeSafely() {
+        if (!isFinishing && !isDestroyed) {
+            finishAndRemoveTask()
         }
     }
 

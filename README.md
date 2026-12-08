@@ -24,7 +24,7 @@ Die auf dem Echo Show 5 laufende **View Assist Companion App** bleibt vollständ
 - **Lokales Web-Interface (`http://<ECHO-IP>:8080`)**:
   - Live-Status, Schnellaktionen (Test, Stream-Fail-Test, Stopp, Snooze, Wach, Aussetzen) und komfortable Konfiguration von **MQTT**, **Weckern**, **Ausnahmen**, **Audio-Optionen** und **OTA-Updates** direkt im Browser — ganz ohne ADB-Befehle.
   - Läuft komplett offline im lokalen WLAN, geschützt durch ein frei wählbares lokales Passwort (PBKDF2-HMAC-SHA256 + Zufalls-Salt, In-Memory-Session-Token, Login-Ratenbegrenzung).
-- **Home Assistant MQTT Discovery (23 Entitäten)**:
+- **Home Assistant MQTT Discovery (24 Entitäten)**:
   - Automatische Geräte-Erkennung über Eclipse Paho `mqttv3` mit LWT-Verfügbarkeit, 60-s-Heartbeat, exponentiellem Reconnect-Backoff und striktem Schutz gegen retained Command-Nachrichten.
 - **OTA-App-Updates**:
   - Direkter Update-Check & Download über **GitHub Releases** (öffentliche oder private Repos per Read-only-Token) oder eine **direkte APK-URL** — auslösbar im Web-Interface, direkt am Echo Show 5, per Home-Assistant-Button oder per ADB.
@@ -66,7 +66,7 @@ adb -s 192.168.42.54:5555 shell am start -n de.alaze.haextendedalarmclock/.ui.In
 ### Schritt 3: Ersteinrichtung bequem im Browser
 1. Öffne im Browser auf deinem PC oder Smartphone **`http://192.168.42.54:8080`** (die genaue URL steht auch unten in der App-Ansicht auf dem Echo Show 5).
 2. Lege beim ersten Aufruf dein lokales Web-Passwort fest (mind. 4 Zeichen).
-3. Trage im Reiter **MQTT / Home Assistant** deinen Mosquitto-Broker ein und klicke auf **MQTT speichern & verbinden** — alle 23 Home-Assistant-Entitäten erscheinen sofort automatisch.
+3. Trage im Reiter **MQTT / Home Assistant** deinen Mosquitto-Broker ein und klicke auf **MQTT speichern & verbinden** — alle 24 Home-Assistant-Entitäten erscheinen sofort automatisch.
 4. Optional im Reiter **OTA-Update** dein GitHub-Repo (und bei privatem Repo ein Read-only-Token) hinterlegen, damit künftige Updates ganz ohne Kabel/ADB laufen.
 
 > **Web-Passwort vergessen?** Öffne die App direkt am Echo Show 5 und tippe auf **„Web-Passwort zurücksetzen“** — oder führe per ADB `$ADB --es cmd RESET_WEB_PASS` aus.
@@ -99,7 +99,7 @@ Du brauchst lokal kein Android Studio und keine Git-Tag-Befehle:
 
 ---
 
-## 4. Home Assistant MQTT Discovery (23 Entitäten)
+## 4. Home Assistant MQTT Discovery (24 Entitäten)
 
 Standard-Präfix `<prefix>` = `ha_extended_alarm_clock/<geraete_slug>` (z. B. `ha_extended_alarm_clock/nachttisch_wecker`).
 
@@ -112,6 +112,7 @@ Standard-Präfix `<prefix>` = `ha_extended_alarm_clock/<geraete_slug>` (z. B. `h
 | `sensor` | **Quelle** | `radio`, `tone`, `none` |
 | `sensor` | **Letzter Weckvorgang** | Ergebnis (`stopped`, `awake`, `auto_end`, `snoozed`) + Attribute (`timestamp`, `trigger_type`, `source`, `escalated`) |
 | `sensor` | **Letzter Heartbeat** | ISO-Zeitstempel alle 60 s (`device_class: timestamp`) |
+| `sensor` | **Ausnahmen-Anzahl** | Anzahl aktiver Ausnahmedaten (`entity_category: diagnostic`) |
 | `switch` | **Wiederkehrender Wecker aktiv** | `ON` / `OFF` |
 | `switch` | **Nächsten Termin aussetzen** | `ON` / `OFF` (einmaliges Skip, wieder zurücknehmbar) |
 | `text` | **Weckzeit** | `HH:MM` (Regex `^([01]\d\|2[0-3]):[0-5]\d$`) |

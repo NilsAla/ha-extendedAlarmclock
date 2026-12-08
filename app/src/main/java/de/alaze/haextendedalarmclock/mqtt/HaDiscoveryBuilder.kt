@@ -90,6 +90,11 @@ object HaDiscoveryBuilder {
             put("entity_category", "diagnostic")
             put("icon", "mdi:heart-pulse")
         }
+        addEntity("sensor", "exceptions_count", "Ausnahmen-Anzahl") {
+            put("state_topic", "$prefix/state/exceptions_count")
+            put("entity_category", "diagnostic")
+            put("icon", "mdi:calendar-remove")
+        }
 
         // --- switch ---
         addEntity("switch", "weekly_enabled", "Wiederkehrender Wecker aktiv") {

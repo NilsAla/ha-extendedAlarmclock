@@ -8,6 +8,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes as AndroidAudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.IBinder
@@ -39,7 +42,9 @@ import kotlin.math.roundToInt
 /**
  * Foreground Service managing active alarm playback:
  * - WakeLock + WiFiLock
- * - Alarm volume capture, smooth fade-in, escalation to 100%, and clean restoration
+ * - Transient exclusive USAGE_ALARM audio focus
+ * - Alarm volume capture, smooth hardware+software fade-in, manual-override detection,
+ *   escalation to 100%, and clean restoration
  * - Media3 ExoPlayer internet stream on USAGE_ALARM + StreamWatchdog (15s start / 10s stall)
  * - Automatic 3-tier LocalTonePlayer fallback
  * - Auto-end timeout delegating Nachwecker creation to AlarmController
@@ -47,11 +52,13 @@ import kotlin.math.roundToInt
 class AlarmRingingService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var audioManager: AudioManager
     private lateinit var volumeController: VolumeController
     private lateinit var localTonePlayer: LocalTonePlayer
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var exoPlayer: ExoPlayer? = null
     private var watchdog: StreamWatchdog? = null
 
@@ -66,12 +73,14 @@ class AlarmRingingService : Service() {
     private var currentSource: AudioSource = AudioSource.NONE
     private var escalated: Boolean = false
     private var activeSession = false
+    private var fadeAbortedByUser = false
 
     private val app: HaAlarmApplication
         get() = application as HaAlarmApplication
 
     override fun onCreate() {
         super.onCreate()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         volumeController = VolumeController(this)
         localTonePlayer = LocalTonePlayer(this)
         ensureNotificationChannel()
@@ -113,12 +122,15 @@ class AlarmRingingService : Service() {
         isTestRun = type == AlarmType.TEST
         forceStreamFail = forceFail
         escalated = false
+        fadeAbortedByUser = false
         playerErrorOccurred = false
         ringingStartedElapsedMs = SystemClock.elapsedRealtime()
         activeSession = true
 
         acquireLocks()
+        requestAlarmAudioFocus()
         volumeController.captureOriginalVolume()
+        volumeController.logAudioDiagnostics()
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
@@ -162,7 +174,7 @@ class AlarmRingingService : Service() {
 
     private fun startRadioStream(streamUrl: String, startPercent: Int, simulateFailure: Boolean) {
         currentSource = AudioSource.RADIO
-        volumeController.setAlarmVolumePercent(startPercent)
+        val initialGain = volumeController.setAlarmVolumePercent(startPercent, force = true)
         updateRingingState(
             source = AudioSource.RADIO,
             volumePercent = startPercent,
@@ -200,6 +212,7 @@ class AlarmRingingService : Service() {
                 }
             })
 
+            player.volume = initialGain
             player.setMediaItem(MediaItem.fromUri(effectiveUrl))
             player.playWhenReady = true
             player.prepare()
@@ -277,7 +290,7 @@ class AlarmRingingService : Service() {
 
     private fun startLocalTone(volumePercent: Int, statusText: String) {
         currentSource = AudioSource.TONE
-        volumeController.setAlarmVolumePercent(volumePercent)
+        volumeController.setAlarmVolumePercent(volumePercent, force = true)
         val customPath = app.stateStore.getSnapshot().options.customTonePath
         localTonePlayer.startLooping(customPath)
         updateRingingState(
@@ -294,7 +307,24 @@ class AlarmRingingService : Service() {
 
     private val fadeRunnable = object : Runnable {
         override fun run() {
-            if (!activeSession || currentSource != AudioSource.RADIO || escalated) return
+            if (!activeSession || currentSource != AudioSource.RADIO || escalated || fadeAbortedByUser) return
+
+            // Respect manual hardware volume button presses instead of overwriting them every 2s
+            if (volumeController.hasUserAdjustedVolume()) {
+                fadeAbortedByUser = true
+                exoPlayer?.volume = 1f
+                val manualPct = ((volumeController.currentVolumeIndex().toDouble() / volumeController.maxVolume()) * 100.0)
+                    .roundToInt().coerceIn(0, 100)
+                AlarmLog.i("Manuelle Lautstärkeänderung erkannt (Index ${volumeController.currentVolumeIndex()}/${volumeController.maxVolume()}) -> beende Fade-In")
+                val curState = app.stateStore.getRingingState()
+                updateRingingState(
+                    source = AudioSource.RADIO,
+                    volumePercent = manualPct,
+                    statusText = curState.streamStatusText
+                )
+                return
+            }
+
             val options = app.stateStore.getSnapshot().options
             val elapsedSec = (SystemClock.elapsedRealtime() - ringingStartedElapsedMs) / 1000.0
             val durationSec = options.fadeDurationSec.coerceAtLeast(1).toDouble()
@@ -303,13 +333,17 @@ class AlarmRingingService : Service() {
             val target = options.targetVolumePercent
             val currentVol = (start + (target - start) * progress).roundToInt().coerceIn(0, 100)
 
-            volumeController.setAlarmVolumePercent(currentVol)
+            val softwareGain = volumeController.setAlarmVolumePercent(currentVol)
+            exoPlayer?.volume = if (progress >= 1.0) 1f else softwareGain
+
             val curState = app.stateStore.getRingingState()
-            updateRingingState(
-                source = AudioSource.RADIO,
-                volumePercent = currentVol,
-                statusText = curState.streamStatusText
-            )
+            if (curState.currentVolumePercent != currentVol) {
+                updateRingingState(
+                    source = AudioSource.RADIO,
+                    volumePercent = currentVol,
+                    statusText = curState.streamStatusText
+                )
+            }
 
             if (progress < 1.0) {
                 handler.postDelayed(this, 2_000L)
@@ -328,7 +362,7 @@ class AlarmRingingService : Service() {
         if (!localTonePlayer.isPlaying()) {
             startLocalTone(100, "Eskalation · Maximale Lautstärke")
         } else {
-            volumeController.setAlarmVolumePercent(100)
+            volumeController.setAlarmVolumePercent(100, force = true)
             updateRingingState(
                 source = AudioSource.TONE,
                 volumePercent = 100,
@@ -365,6 +399,7 @@ class AlarmRingingService : Service() {
         activeSession = false
         stopAudioAndTimersOnly()
         volumeController.restoreOriginalVolume()
+        abandonAlarmAudioFocus()
         releaseLocks()
 
         app.stateStore.updateRingingState { RingingState() }
@@ -453,6 +488,35 @@ class AlarmRingingService : Service() {
         wifiLock = null
     }
 
+    private fun requestAlarmAudioFocus() {
+        runCatching {
+            abandonAlarmAudioFocus()
+            val attrs = AndroidAudioAttributes.Builder()
+                .setUsage(AndroidAudioAttributes.USAGE_ALARM)
+                .setContentType(AndroidAudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(attrs)
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener { change ->
+                    AlarmLog.d("AudioFocus geändert: $change (Wecker spielt weiter)")
+                }
+                .build()
+            val result = audioManager.requestAudioFocus(req)
+            audioFocusRequest = req
+            AlarmLog.i("AudioFocus (USAGE_ALARM, TRANSIENT_EXCLUSIVE) angefordert -> Ergebnis=$result")
+        }.onFailure {
+            AlarmLog.w("Konnte AudioFocus nicht anfordern (Wecker startet trotzdem)", it)
+        }
+    }
+
+    private fun abandonAlarmAudioFocus() {
+        val req = audioFocusRequest ?: return
+        audioFocusRequest = null
+        runCatching { audioManager.abandonAudioFocusRequest(req) }
+            .onFailure { AlarmLog.w("Konnte AudioFocus nicht freigeben", it) }
+    }
+
     private fun ensureNotificationChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val wakeChannel = NotificationChannel(
@@ -523,6 +587,7 @@ class AlarmRingingService : Service() {
         activeSession = false
         stopAudioAndTimersOnly()
         volumeController.restoreOriginalVolume()
+        abandonAlarmAudioFocus()
         releaseLocks()
         super.onDestroy()
     }

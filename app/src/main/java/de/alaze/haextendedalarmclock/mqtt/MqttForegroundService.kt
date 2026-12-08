@@ -5,10 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import de.alaze.haextendedalarmclock.HaAlarmApplication
 import de.alaze.haextendedalarmclock.R
 import de.alaze.haextendedalarmclock.alarm.AlarmEventBus
@@ -52,6 +55,17 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
     private var heartbeatTask: ScheduledFuture<*>? = null
     private var backoffSec = INITIAL_BACKOFF_SEC
     private var destroyed = false
+    private val lastPublishedStates = mutableMapOf<String, String>()
+
+    // Dynamically registered because Android 8+ blocks manifest delivery of implicit ACTION_DATE_CHANGED
+    private val dateChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_DATE_CHANGED) {
+                AlarmLog.i("Datumswechsel erkannt (ACTION_DATE_CHANGED) -> plane Wecker neu")
+                app.alarmController.recalculateAndSchedule("system:ACTION_DATE_CHANGED")
+            }
+        }
+    }
 
     private val app: HaAlarmApplication
         get() = application as HaAlarmApplication
@@ -65,6 +79,12 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
         startForeground(NOTIFICATION_ID, buildNotification("Dienst aktiv · Web-UI :${app.localWebServer.boundPort}"))
         app.stateStore.addListener(this)
         AlarmEventBus.addListener(this)
+        ContextCompat.registerReceiver(
+            this,
+            dateChangedReceiver,
+            IntentFilter(Intent.ACTION_DATE_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED
+        )
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -97,6 +117,7 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
 
         cancelTasks()
         disconnectInternal()
+        lastPublishedStates.clear()
         activeConfig = cfg
 
         val scheme = if (cfg.useTls) "ssl" else "tcp"
@@ -127,6 +148,8 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
                 isAutomaticReconnect = false // managed cleanly via our own exponential backoff
                 connectionTimeout = 15
                 keepAliveInterval = 45
+                // Default Paho maxInflight=10 drops QoS-1 messages (32202) during discovery/state bursts
+                maxInflight = MQTT_MAX_INFLIGHT
                 if (cfg.username.isNotBlank()) {
                     userName = cfg.username
                     password = cfg.password.toCharArray()
@@ -176,6 +199,8 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
 
     private fun publishDiscoveryAndFullState(mqttClient: MqttAsyncClient, cfg: MqttConfig) {
         val prefix = cfg.effectiveTopicPrefix()
+        lastPublishedStates.clear()
+
         // Publish availability = online (retained)
         publishRaw(mqttClient, "$prefix/availability", "online", qos = 1, retained = true)
 
@@ -185,7 +210,13 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
         }
 
         // Publish all current retained states + immediate heartbeat
-        publishAllStates(mqttClient, cfg, app.stateStore.getSnapshot(), app.stateStore.getRingingState())
+        publishAllStates(
+            mqttClient,
+            cfg,
+            app.stateStore.getSnapshot(),
+            app.stateStore.getRingingState(),
+            forceAll = true
+        )
         publishHeartbeat(mqttClient, prefix)
     }
 
@@ -193,37 +224,44 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
         mqttClient: MqttAsyncClient,
         cfg: MqttConfig,
         snap: AlarmSnapshot,
-        ringing: RingingState
+        ringing: RingingState,
+        forceAll: Boolean = false
     ) {
         val prefix = cfg.effectiveTopicPrefix()
         val now = ZonedDateTime.now()
         val next = AlarmScheduler.computeNextAlarm(snap, now)
 
-        publishRaw(mqttClient, "$prefix/state/ringing", if (ringing.isRinging) "ON" else "OFF", 1, true)
-        publishRaw(mqttClient, "$prefix/state/next_alarm", next?.isoString() ?: "None", 1, true)
-        publishRaw(mqttClient, "$prefix/state/next_alarm_type", (next?.type ?: AlarmType.NONE).wireValue, 1, true)
-        publishRaw(mqttClient, "$prefix/state/source", ringing.audioSource.wireValue, 1, true)
-
-        publishRaw(mqttClient, "$prefix/state/last_alarm", snap.lastRun.result, 1, true)
         val attrs = JSONObject().apply {
             put("timestamp", snap.lastRun.timestampIso ?: JSONObject.NULL)
             put("trigger_type", snap.lastRun.triggerType.wireValue)
             put("source", snap.lastRun.audioSource.wireValue)
             put("escalated", snap.lastRun.escalated)
         }
-        publishRaw(mqttClient, "$prefix/state/last_alarm_attrs", attrs.toString(), 1, true)
 
-        publishRaw(mqttClient, "$prefix/state/weekly_enabled", if (snap.weekly.enabled) "ON" else "OFF", 1, true)
-        publishRaw(mqttClient, "$prefix/state/skip_next", if (AlarmScheduler.isSkipActive(snap, now)) "ON" else "OFF", 1, true)
-        publishRaw(mqttClient, "$prefix/state/weekly_time", snap.weekly.time, 1, true)
-        publishRaw(mqttClient, "$prefix/state/weekly_days", snap.weekly.daysWireString(), 1, true)
-        publishRaw(mqttClient, "$prefix/state/once_alarm", snap.onceDateTimeIso ?: "", 1, true)
-        publishRaw(mqttClient, "$prefix/state/stream_url", snap.options.streamUrl, 1, true)
+        val stateMap = linkedMapOf(
+            "$prefix/state/ringing" to if (ringing.isRinging) "ON" else "OFF",
+            "$prefix/state/next_alarm" to (next?.isoString() ?: "None"),
+            "$prefix/state/next_alarm_type" to (next?.type ?: AlarmType.NONE).wireValue,
+            "$prefix/state/source" to ringing.audioSource.wireValue,
+            "$prefix/state/last_alarm" to snap.lastRun.result,
+            "$prefix/state/last_alarm_attrs" to attrs.toString(),
+            "$prefix/state/weekly_enabled" to if (snap.weekly.enabled) "ON" else "OFF",
+            "$prefix/state/skip_next" to if (AlarmScheduler.isSkipActive(snap, now)) "ON" else "OFF",
+            "$prefix/state/weekly_time" to snap.weekly.time,
+            "$prefix/state/weekly_days" to snap.weekly.daysWireString(),
+            "$prefix/state/once_alarm" to (snap.onceDateTimeIso ?: ""),
+            "$prefix/state/stream_url" to snap.options.streamUrl,
+            "$prefix/state/target_volume" to snap.options.targetVolumePercent.toString(),
+            "$prefix/state/nachwecker_offset" to snap.options.nachweckerOffsetMinutes.toString(),
+            "$prefix/state/snooze_minutes" to snap.options.snoozeMinutes.toString(),
+            "$prefix/state/exceptions_count" to snap.exceptionDates.size.toString()
+        )
 
-        publishRaw(mqttClient, "$prefix/state/target_volume", snap.options.targetVolumePercent.toString(), 1, true)
-        publishRaw(mqttClient, "$prefix/state/nachwecker_offset", snap.options.nachweckerOffsetMinutes.toString(), 1, true)
-        publishRaw(mqttClient, "$prefix/state/snooze_minutes", snap.options.snoozeMinutes.toString(), 1, true)
-        publishRaw(mqttClient, "$prefix/state/exceptions_count", snap.exceptionDates.size.toString(), 1, true)
+        for ((topic, payload) in stateMap) {
+            if (!forceAll && lastPublishedStates[topic] == payload) continue
+            publishRaw(mqttClient, topic, payload, qos = 1, retained = true)
+            lastPublishedStates[topic] = payload
+        }
     }
 
     private fun publishHeartbeat(mqttClient: MqttAsyncClient, prefix: String) {
@@ -448,6 +486,7 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
 
     override fun onDestroy() {
         destroyed = true
+        runCatching { unregisterReceiver(dateChangedReceiver) }
         app.stateStore.removeListener(this)
         AlarmEventBus.removeListener(this)
         cancelTasks()
@@ -475,6 +514,7 @@ class MqttForegroundService : Service(), AlarmStateStore.Listener, AlarmEventBus
         private const val INITIAL_BACKOFF_SEC = 5L
         private const val MAX_BACKOFF_SEC = 60L
         private const val HEARTBEAT_INTERVAL_SEC = 60L
+        private const val MQTT_MAX_INFLIGHT = 128
 
         @Volatile
         var isConnected: Boolean = false
