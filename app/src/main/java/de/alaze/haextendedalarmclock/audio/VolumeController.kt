@@ -20,6 +20,7 @@ class VolumeController(context: Context) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var savedVolumeIndex: Int? = null
     private var lastEffectiveIndex: Int? = null
+    private var lastRequestedIndex: Int? = null
 
     fun captureOriginalVolume() {
         if (savedVolumeIndex == null) {
@@ -28,6 +29,7 @@ class VolumeController(context: Context) {
             AlarmLog.d("Alarmlautstärke gesichert: Index $current / ${maxVolume()}")
         }
         lastEffectiveIndex = null
+        lastRequestedIndex = null
     }
 
     /**
@@ -41,7 +43,7 @@ class VolumeController(context: Context) {
         val targetIndex = percentToIndex(clamped, max)
         val currentIndex = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
 
-        if (force || lastEffectiveIndex == null || targetIndex != currentIndex) {
+        if (shouldApplyStreamVolume(force, lastEffectiveIndex, lastRequestedIndex, targetIndex, currentIndex)) {
             runCatching {
                 audioManager.setStreamVolume(AudioManager.STREAM_ALARM, targetIndex, 0)
             }.onFailure {
@@ -50,6 +52,7 @@ class VolumeController(context: Context) {
         }
 
         val effectiveIndex = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+        lastRequestedIndex = targetIndex
         lastEffectiveIndex = effectiveIndex
         return computeSoftwareGain(clamped, effectiveIndex, max)
     }
@@ -71,6 +74,7 @@ class VolumeController(context: Context) {
         val saved = savedVolumeIndex ?: return
         savedVolumeIndex = null
         lastEffectiveIndex = null
+        lastRequestedIndex = null
         runCatching {
             audioManager.setStreamVolume(AudioManager.STREAM_ALARM, saved, 0)
             AlarmLog.d("Alarmlautstärke wiederhergestellt: Index $saved")
@@ -143,6 +147,18 @@ class VolumeController(context: Context) {
             val effectivePercent = (effectiveStreamIndex.toDouble() / safeMax.toDouble()) * 100.0
             if (clamped >= effectivePercent) return 1f
             return (clamped / effectivePercent).toFloat().coerceIn(MIN_FADE_SOFTWARE_GAIN, 1f)
+        }
+
+        internal fun shouldApplyStreamVolume(
+            force: Boolean,
+            lastEffectiveIndex: Int?,
+            lastRequestedIndex: Int?,
+            targetIndex: Int,
+            currentIndex: Int
+        ): Boolean {
+            if (force || lastEffectiveIndex == null) return true
+            if (targetIndex == lastRequestedIndex) return false
+            return targetIndex != currentIndex
         }
     }
 }

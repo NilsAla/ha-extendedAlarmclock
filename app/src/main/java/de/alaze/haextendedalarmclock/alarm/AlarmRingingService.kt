@@ -334,7 +334,7 @@ class AlarmRingingService : Service() {
             val currentVol = (start + (target - start) * progress).roundToInt().coerceIn(0, 100)
 
             val softwareGain = volumeController.setAlarmVolumePercent(currentVol)
-            exoPlayer?.volume = if (progress >= 1.0) 1f else softwareGain
+            exoPlayer?.volume = softwareGain
 
             val curState = app.stateStore.getRingingState()
             if (curState.currentVolumePercent != currentVol) {

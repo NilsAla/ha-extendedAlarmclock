@@ -1,6 +1,7 @@
 package de.alaze.haextendedalarmclock.audio
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,6 +56,50 @@ class VolumeControllerTest {
             VolumeController.MIN_FADE_SOFTWARE_GAIN,
             VolumeController.computeSoftwareGain(1, 7, 7),
             0.0001f
+        )
+    }
+
+    @Test
+    fun shouldApplyStreamVolumeSkipsRedundantClampedCalls() {
+        // Initial call always applies
+        assertTrue(
+            VolumeController.shouldApplyStreamVolume(
+                force = false,
+                lastEffectiveIndex = null,
+                lastRequestedIndex = null,
+                targetIndex = 1,
+                currentIndex = 3
+            )
+        )
+        // Repeated tick for the same clamped targetIndex (1 while OS clamps to 3) skips redundant IPC
+        assertFalse(
+            VolumeController.shouldApplyStreamVolume(
+                force = false,
+                lastEffectiveIndex = 3,
+                lastRequestedIndex = 1,
+                targetIndex = 1,
+                currentIndex = 3
+            )
+        )
+        // Advancing to a higher index above currentIndex applies
+        assertTrue(
+            VolumeController.shouldApplyStreamVolume(
+                force = false,
+                lastEffectiveIndex = 3,
+                lastRequestedIndex = 3,
+                targetIndex = 4,
+                currentIndex = 3
+            )
+        )
+        // Forced call always applies
+        assertTrue(
+            VolumeController.shouldApplyStreamVolume(
+                force = true,
+                lastEffectiveIndex = 3,
+                lastRequestedIndex = 3,
+                targetIndex = 3,
+                currentIndex = 3
+            )
         )
     }
 }
