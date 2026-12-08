@@ -4,7 +4,7 @@ Alle relevanten Änderungen an **HA Extended Alarm Clock** werden hier mit techn
 
 ---
 
-## [Unreleased] – 2026-12-08
+## [v1.1.1] – 2026-12-08
 
 > Kontext & vollständiger Diagnosebericht zum Vorfall vom 08.12.2026 (stummer Wecker auf Echo Show 5):
 > siehe [`docs/INCIDENT_2026-12-08_SILENT_ALARM.md`](docs/INCIDENT_2026-12-08_SILENT_ALARM.md).
@@ -47,6 +47,6 @@ Alle relevanten Änderungen an **HA Extended Alarm Clock** werden hier mit techn
 
 ---
 
-## [1.0.6] – 2026-12-05 (Bestandsstand vor diesem Incident)
+## [v1.1.0] / [1.0.6] – 2026-12-05 (Bestandsstand vor diesem Incident)
 
-- Web-UI-Server inkl. Remote-Passwort-Reset (`dde1352`), OTA-Update-Manager (`cf26958`), verbesserte Ringing-Sichtbarkeit über Lockscreen/VACA (`752fe57`), MQTT-Discovery für 23 Entitäten.
+- GitHub-Release `v1.1.0` (`dde1352`): Web-UI-Server inkl. Remote-Passwort-Reset, OTA-Update-Manager (`cf26958`), verbesserte Ringing-Sichtbarkeit über Lockscreen/VACA (`752fe57`), MQTT-Discovery für 23 Entitäten (auf dem Echo Show 5 lief bis zum Vorfall CI-Build `1.0.6`).
