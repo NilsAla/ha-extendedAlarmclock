@@ -4,6 +4,20 @@ Alle relevanten Änderungen an **HA Extended Alarm Clock** werden hier mit techn
 
 ---
 
+## [v1.1.2] – 2026-12-08
+
+### Fixed
+
+1. **Redundante `setStreamVolume()`-IPC-Aufrufe bei OS-Clamping eliminiert (`VolumeController`, `08f3f93`)**
+   - **Problem:** Solange der gewünschte Lautstärke-Index unterhalb der OS-Untergrenze lag (z. B. `targetIndex = 1` oder `2`, während Echo Show 5 auf `3/7` clampt), war `targetIndex != currentIndex` bei jedem 2-s-Tick weiterhin `true`, sodass `setStreamVolume()` unnötig erneut aufgerufen wurde.
+   - **Änderung:** `lastRequestedIndex` und `VolumeController.shouldApplyStreamVolume()` eingeführt, sodass wiederholte Ticks mit unverändertem `targetIndex` keinen redundanten `AudioManager`-IPC mehr auslösen (inkl. Unit-Tests in `VolumeControllerTest`).
+
+2. **Kein Lautstärkesprung am Fade-Ende unterhalb der Hardware-Untergrenze (`AlarmRingingService`, `08f3f93`)**
+   - **Problem:** Am Ende des Fade-Ins (`progress >= 1.0`) setzte `AlarmRingingService` `exoPlayer.volume` hart auf `1f`. Bei einer konfigurierten Ziellautstärke unterhalb des Echo-Show-5-Minimums (`3/7 ≈ 43 %`, z. B. 30 %) führte das am Fade-Ende zu einem hörbaren Sprung nach oben.
+   - **Änderung:** `exoPlayer.volume` bleibt am Fade-Ende auf dem berechneten `softwareGain`, sodass auch Ziellautstärken unterhalb von 43 % exakt gehalten werden.
+
+---
+
 ## [v1.1.1] – 2026-12-08
 
 > Kontext & vollständiger Diagnosebericht zum Vorfall vom 08.12.2026 (stummer Wecker auf Echo Show 5):
